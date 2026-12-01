@@ -1,0 +1,282 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { OverlaySettingsSchema } from "@/lib/validations";
+import { realtimeHub } from "@/lib/events";
+
+const overlayInclude = {
+  tournament: {
+    include: {
+      teams: {
+        orderBy: { order: "asc" as const },
+        include: {
+          members: {
+            orderBy: { order: "asc" as const },
+            include: { player: true },
+          },
+        },
+      },
+    },
+  },
+  currentMatch: {
+    include: {
+      group: true,
+      participants: {
+        orderBy: { order: "asc" as const },
+        include: {
+          player: true,
+          team: true,
+          uma: {
+            include: {
+              character: true,
+              outfit: true,
+            },
+          },
+        },
+      },
+      matchTeams: {
+        orderBy: { order: "asc" as const },
+        include: {
+          team: {
+            include: {
+              members: {
+                orderBy: { order: "asc" as const },
+                include: { player: true },
+              },
+            },
+          },
+        },
+      },
+      memberUmas: {
+        orderBy: { selectionOrder: "asc" as const },
+        include: {
+          character: true,
+          outfit: true,
+          player: true,
+        },
+      },
+      matchResults: {
+        orderBy: { rank: "asc" as const },
+        include: {
+          player: true,
+          character: true,
+        },
+      },
+    },
+  },
+};
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ tournamentId: string }> }
+) {
+  try {
+    const { tournamentId } = await params;
+
+    let overlaySettings = await prisma.overlaySettings.findUnique({
+      where: { tournamentId },
+      include: overlayInclude,
+    });
+
+    if (!overlaySettings) {
+      overlaySettings = await prisma.overlaySettings.create({
+        data: {
+          tournamentId,
+          overlayMode: "lobby",
+          showRosterPanel: true,
+          showEventHeader: true,
+          showTournamentHeader: true,
+          showTrackInfo: true,
+          showGateNumbers: true,
+        },
+        include: overlayInclude,
+      });
+    }
+
+    let focusedCharacter = null;
+    let focusedPlayer = null;
+    if (overlaySettings.focusedCharacterId) {
+      focusedCharacter = await prisma.umaCharacter.findUnique({
+        where: { id: overlaySettings.focusedCharacterId },
+      });
+    }
+    if (overlaySettings.focusedPlayerId) {
+      focusedPlayer = await prisma.player.findUnique({
+        where: { id: overlaySettings.focusedPlayerId },
+        include: {
+          teamMembers: {
+            include: { team: true },
+          },
+        },
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...overlaySettings,
+        focusedCharacter,
+        focusedPlayer,
+      },
+    });
+  } catch (error) {
+    console.error("Error fetching overlay data:", error);
+    return NextResponse.json({ success: false, error: "Failed to fetch overlay data" }, { status: 500 });
+  }
+}
+
+export async function POST(
+  req: NextRequest,
+  { params }: { params: Promise<{ tournamentId: string }> }
+) {
+  try {
+    const { tournamentId } = await params;
+    const body = await req.json();
+    const validated = OverlaySettingsSchema.partial().parse(body);
+
+    // If currentMatchId changed, ensure matchTeams are linked to tournament teams
+    if (validated.currentMatchId) {
+      const targetMatch = await prisma.match.findUnique({
+        where: { id: validated.currentMatchId },
+        include: {
+          matchTeams: true,
+          group: {
+            include: {
+              tournament: {
+                include: { teams: { orderBy: { order: "asc" } } },
+              },
+            },
+          },
+        },
+      });
+
+      if (
+        targetMatch &&
+        targetMatch.matchTeams.length === 0 &&
+        targetMatch.group.tournament.teams.length > 0
+      ) {
+        for (let i = 0; i < targetMatch.group.tournament.teams.length; i++) {
+          await prisma.matchTeam.upsert({
+            where: {
+              matchId_teamId: {
+                matchId: targetMatch.id,
+                teamId: targetMatch.group.tournament.teams[i].id,
+              },
+            },
+            update: { order: i + 1 },
+            create: {
+              matchId: targetMatch.id,
+              teamId: targetMatch.group.tournament.teams[i].id,
+              order: i + 1,
+            },
+          });
+        }
+      }
+    }
+
+    const customThemeValue =
+      validated.overlayCustomTheme === undefined
+        ? undefined
+        : validated.overlayCustomTheme === null
+        ? Prisma.JsonNull
+        : (validated.overlayCustomTheme as Prisma.InputJsonValue);
+
+    const updated = await prisma.overlaySettings.upsert({
+      where: { tournamentId },
+      update: {
+        currentMatchId: validated.currentMatchId !== undefined ? validated.currentMatchId : undefined,
+        overlayMode: validated.overlayMode !== undefined ? validated.overlayMode : undefined,
+        focusedCharacterId: validated.focusedCharacterId !== undefined ? validated.focusedCharacterId : undefined,
+        focusedPlayerId: validated.focusedPlayerId !== undefined ? validated.focusedPlayerId : undefined,
+        showRosterPanel: validated.showRosterPanel !== undefined ? validated.showRosterPanel : undefined,
+        showEventHeader: validated.showEventHeader !== undefined ? validated.showEventHeader : undefined,
+        showTournamentHeader: validated.showTournamentHeader !== undefined ? validated.showTournamentHeader : undefined,
+        showTrackInfo: validated.showTrackInfo !== undefined ? validated.showTrackInfo : undefined,
+        showGateNumbers: validated.showGateNumbers !== undefined ? validated.showGateNumbers : undefined,
+        canvasPreset: validated.canvasPreset !== undefined ? validated.canvasPreset : undefined,
+        umaVisibility: validated.umaVisibility !== undefined ? validated.umaVisibility : undefined,
+        umaImageStyle: validated.umaImageStyle !== undefined ? validated.umaImageStyle : undefined,
+        displayDensity: validated.displayDensity !== undefined ? validated.displayDensity : undefined,
+        showUmaName: validated.showUmaName !== undefined ? validated.showUmaName : undefined,
+        showOutfitName: validated.showOutfitName !== undefined ? validated.showOutfitName : undefined,
+        showPlayerName: validated.showPlayerName !== undefined ? validated.showPlayerName : undefined,
+        showTeamName: validated.showTeamName !== undefined ? validated.showTeamName : undefined,
+        showSkills: validated.showSkills !== undefined ? validated.showSkills : undefined,
+        participantDisplayMode:
+          validated.participantDisplayMode !== undefined ? validated.participantDisplayMode : undefined,
+        enableIndividualMode:
+          validated.enableIndividualMode !== undefined ? validated.enableIndividualMode : undefined,
+        enableTeamMode: validated.enableTeamMode !== undefined ? validated.enableTeamMode : undefined,
+        showRunningStyle: validated.showRunningStyle !== undefined ? validated.showRunningStyle : undefined,
+        showTeamLogo: validated.showTeamLogo !== undefined ? validated.showTeamLogo : undefined,
+        showTeamColor: validated.showTeamColor !== undefined ? validated.showTeamColor : undefined,
+        showPortrait: validated.showPortrait !== undefined ? validated.showPortrait : undefined,
+        layoutPreset: validated.layoutPreset !== undefined ? validated.layoutPreset : undefined,
+        autoFit: validated.autoFit !== undefined ? validated.autoFit : undefined,
+        gridColumns: validated.gridColumns !== undefined ? validated.gridColumns : undefined,
+        portraitSize: validated.portraitSize !== undefined ? validated.portraitSize : undefined,
+        cardSpacing: validated.cardSpacing !== undefined ? validated.cardSpacing : undefined,
+        textSize: validated.textSize !== undefined ? validated.textSize : undefined,
+        overlayAlign: validated.overlayAlign !== undefined ? validated.overlayAlign : undefined,
+        maxOverlayWidth: validated.maxOverlayWidth !== undefined ? validated.maxOverlayWidth : undefined,
+        maxOverlayHeight: validated.maxOverlayHeight !== undefined ? validated.maxOverlayHeight : undefined,
+        opaqueBackground: validated.opaqueBackground !== undefined ? validated.opaqueBackground : undefined,
+        overlayThemePreset:
+          validated.overlayThemePreset !== undefined ? validated.overlayThemePreset : undefined,
+        overlayCustomTheme: customThemeValue,
+      },
+      create: {
+        tournamentId,
+        currentMatchId: validated.currentMatchId || null,
+        overlayMode: validated.overlayMode || "lobby",
+        focusedCharacterId: validated.focusedCharacterId || null,
+        focusedPlayerId: validated.focusedPlayerId || null,
+        showRosterPanel: validated.showRosterPanel ?? true,
+        showEventHeader: validated.showEventHeader ?? true,
+        showTournamentHeader: validated.showTournamentHeader ?? true,
+        showTrackInfo: validated.showTrackInfo ?? true,
+        showGateNumbers: validated.showGateNumbers ?? true,
+        canvasPreset: validated.canvasPreset || "1080p",
+        umaVisibility: validated.umaVisibility || "full",
+        umaImageStyle: validated.umaImageStyle || "portrait",
+        displayDensity: validated.displayDensity || "balanced",
+        showUmaName: validated.showUmaName ?? true,
+        showOutfitName: validated.showOutfitName ?? true,
+        showPlayerName: validated.showPlayerName ?? true,
+        showTeamName: validated.showTeamName ?? true,
+        showSkills: validated.showSkills ?? false,
+        participantDisplayMode: validated.participantDisplayMode || "team",
+        enableIndividualMode: validated.enableIndividualMode ?? true,
+        enableTeamMode: validated.enableTeamMode ?? true,
+        showRunningStyle: validated.showRunningStyle ?? true,
+        showTeamLogo: validated.showTeamLogo ?? true,
+        showTeamColor: validated.showTeamColor ?? true,
+        showPortrait: validated.showPortrait ?? true,
+        layoutPreset: validated.layoutPreset || "balanced",
+        autoFit: validated.autoFit ?? true,
+        gridColumns: validated.gridColumns ?? null,
+        portraitSize: validated.portraitSize || "md",
+        cardSpacing: validated.cardSpacing || "normal",
+        textSize: validated.textSize || "md",
+        overlayAlign: validated.overlayAlign || "bottom-left",
+        maxOverlayWidth: validated.maxOverlayWidth ?? null,
+        maxOverlayHeight: validated.maxOverlayHeight ?? null,
+        opaqueBackground: validated.opaqueBackground ?? false,
+        overlayThemePreset: validated.overlayThemePreset || "fresh-green",
+        overlayCustomTheme:
+          validated.overlayCustomTheme === undefined || validated.overlayCustomTheme === null
+            ? Prisma.JsonNull
+            : (validated.overlayCustomTheme as Prisma.InputJsonValue),
+      },
+      include: overlayInclude,
+    });
+
+    realtimeHub.broadcast(tournamentId, "overlay_updated", updated);
+
+    return NextResponse.json({ success: true, data: updated });
+  } catch (error: unknown) {
+    console.error("Error updating overlay settings:", error);
+    const message = error instanceof Error ? error.message : "Error updating overlay settings";
+    return NextResponse.json({ success: false, error: message }, { status: 400 });
+  }
+}

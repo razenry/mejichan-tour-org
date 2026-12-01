@@ -1,0 +1,353 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tournament {
+  id                 String   @id @default(cuid())
+  name               String
+  day                String?  @default("Day 1")
+  stage              String?  @default("Group Stage")
+  status             String   @default("Upcoming") // Upcoming, Live, Completed
+  maxPlayersPerTeam  Int      @default(18)
+  maxPlayersPerMatch Int      @default(18) // organizer-configurable, hard-clamped to 18
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  groups          Group[]
+  teams           Team[]
+  overlaySettings OverlaySettings?
+}
+
+model Group {
+  id           String   @id @default(cuid())
+  tournamentId String
+  name         String
+  order        Int      @default(1)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  matches    Match[]
+
+  @@index([tournamentId])
+}
+
+model Match {
+  id             String   @id @default(cuid())
+  groupId        String
+  matchNumber    Int      @default(1)
+  title          String?
+  status         String   @default("Upcoming") // Draft, Preparing, Ready, Upcoming, Live, Completed
+  raceType       String   @default("Medium")
+  trackName      String   @default("Tokyo")
+  distance       Int      @default(2400)
+  surface        String?  @default("Turf")
+  weather        String   @default("Sunny")
+  trackCondition String   @default("Good")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  group          Group              @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  matchTeams     MatchTeam[]
+  participants   MatchParticipant[]
+  memberUmas     MemberUma[]
+  matchResults   MatchResult[]
+  overlayMatches OverlaySettings[]
+
+  @@index([groupId])
+}
+
+model Team {
+  id           String   @id @default(cuid())
+  tournamentId String
+  name         String
+  shortName    String?
+  color        String   @default("#E11D48")
+  logoUrl      String?
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tournament   Tournament         @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  members      TeamMember[]
+  matchTeams   MatchTeam[]
+  participants MatchParticipant[]
+
+  @@index([tournamentId])
+}
+
+model Player {
+  id        String   @id @default(cuid())
+  name      String
+  playerKey String?  @unique
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  teamMembers  TeamMember[]
+  participants MatchParticipant[]
+  memberUmas   MemberUma[]
+  matchResults MatchResult[]
+}
+
+model TeamMember {
+  id        String   @id @default(cuid())
+  teamId    String
+  playerId  String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, playerId])
+  @@index([teamId])
+  @@index([playerId])
+}
+
+model UmaCharacter {
+  id         String   @id @default(cuid())
+  charaId    Int      @unique
+  gameId     Int?     @unique
+  nameEn     String
+  nameJp     String
+  thumbImg   String
+  detailImg  String?
+  iconImg    String?
+  colorMain  String?
+  colorSub   String?
+  profile    String?
+  slogan     String?
+  height     Int?
+  weight     String?
+  strengths  String?
+  weaknesses String?
+  category   String?
+  source     String?
+  sourceId   String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  outfits      UmaOutfit[]
+  memberUmas   MemberUma[]
+  matchResults MatchResult[]
+}
+
+model UmaOutfit {
+  id           String   @id @default(cuid())
+  characterId  String
+  outfitId     Int?     @unique
+  titleEn      String?
+  titleJp      String?
+  outfitName   String?
+  displayName  String?
+  thumbImg     String?
+  renderImg    String?
+  imageUrl     String?
+  rarity       Int?
+  runningStyle String?
+  gametoraId   String?
+  source       String?
+  sourceId     String?
+  syncedAt     DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  character    UmaCharacter  @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  outfitSkills OutfitSkill[]
+  memberUmas   MemberUma[]
+
+  @@index([characterId])
+}
+
+model UmaSkill {
+  id          String   @id @default(cuid())
+  skillId     Int      @unique
+  nameEn      String
+  nameJp      String?
+  description String?
+  iconImg     String?
+  category    String?
+  source      String?
+  sourceId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  outfitSkills OutfitSkill[]
+}
+
+model OutfitSkill {
+  id        String   @id @default(cuid())
+  outfitId  String
+  skillId   String
+  createdAt DateTime @default(now())
+
+  outfit UmaOutfit @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  skill  UmaSkill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([outfitId, skillId])
+  @@index([outfitId])
+  @@index([skillId])
+}
+
+// A participant is one player on one team in one match.
+model MatchParticipant {
+  id         String   @id @default(cuid())
+  matchId    String
+  teamId     String
+  playerId   String
+  order      Int      @default(0)
+  gateNumber Int?
+  status     String   @default("active") // active, withdrawn
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  match  Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  team   Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  uma    MemberUma?
+
+  @@unique([matchId, playerId])
+  @@unique([matchId, gateNumber])
+  @@index([matchId])
+  @@index([teamId])
+  @@index([playerId])
+}
+
+// Exactly one Uma selection per match participant.
+// selectionOrder retained for backward compatibility with existing UI ordering.
+model MemberUma {
+  id             String   @id @default(cuid())
+  matchId        String
+  participantId  String   @unique
+  playerId       String
+  characterId    String
+  outfitId       String?
+  selectionOrder Int      @default(1)
+  gateNumber     Int?
+  runningStyle   String? // Optional per-match override: Front, Pace, Late, End
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  match       Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  participant MatchParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  player      Player           @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  character   UmaCharacter     @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  outfit      UmaOutfit?       @relation(fields: [outfitId], references: [id], onDelete: SetNull)
+
+  @@unique([matchId, playerId])
+  @@index([matchId])
+  @@index([playerId])
+  @@index([characterId])
+  @@index([outfitId])
+}
+
+// Archive of superseded multi-Uma selections from the old three-slot model.
+model MemberUmaLegacy {
+  id             String   @id
+  matchId        String
+  playerId       String
+  characterId    String
+  outfitId       String?
+  selectionOrder Int
+  gateNumber     Int?
+  createdAt      DateTime
+  updatedAt      DateTime
+  archivedAt     DateTime @default(now())
+
+  @@index([matchId])
+  @@index([playerId])
+}
+
+model MatchTeam {
+  id        String   @id @default(cuid())
+  matchId   String
+  teamId    String
+  order     Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  team  Team  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, teamId])
+  @@index([matchId])
+  @@index([teamId])
+}
+
+model MatchResult {
+  id            String   @id @default(cuid())
+  matchId       String
+  playerId      String
+  characterId   String?
+  rank          Int      @default(1)
+  points        Int      @default(0)
+  time          String?
+  categoryStats String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  match     Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  player    Player        @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  character UmaCharacter? @relation(fields: [characterId], references: [id], onDelete: SetNull)
+
+  @@index([matchId])
+  @@index([playerId])
+  @@index([characterId])
+}
+
+model OverlaySettings {
+  id                     String   @id @default(cuid())
+  tournamentId           String   @unique
+  currentMatchId         String?
+  overlayMode            String   @default("lobby") // lobby, live, result, profile
+  focusedCharacterId     String?
+  focusedPlayerId        String?
+  showRosterPanel        Boolean  @default(true)
+  showEventHeader        Boolean  @default(true)
+  showTournamentHeader   Boolean  @default(true)
+  showTrackInfo          Boolean  @default(true)
+  showGateNumbers        Boolean  @default(true)
+  canvasPreset           String   @default("1080p") // 1080p, 720p, vertical
+  umaVisibility          String   @default("full") // portrait_only, name_only, portrait_name, portrait_name_outfit, full
+  umaImageStyle          String   @default("portrait") // portrait, square, circle, render
+  displayDensity         String   @default("balanced") // compact, balanced, spacious
+  showUmaName            Boolean  @default(true)
+  showOutfitName         Boolean  @default(true)
+  showPlayerName         Boolean  @default(true)
+  showTeamName           Boolean  @default(true)
+  showSkills             Boolean  @default(false)
+  // Dynamic Individual / Team Display & Content-Driven Layout Settings
+  participantDisplayMode String   @default("team") // individual, team
+  enableIndividualMode   Boolean  @default(true)
+  enableTeamMode         Boolean  @default(true)
+  showRunningStyle       Boolean  @default(true)
+  showTeamLogo           Boolean  @default(true)
+  showTeamColor          Boolean  @default(true)
+  showPortrait           Boolean  @default(true)
+  layoutPreset           String   @default("balanced") // compact, balanced, comfortable
+  autoFit                Boolean  @default(true)
+  gridColumns            Int?
+  portraitSize           String   @default("md") // sm, md, lg
+  cardSpacing            String   @default("normal") // tight, normal, relaxed
+  textSize               String   @default("md") // sm, md, lg
+  overlayAlign           String   @default("bottom-left") // top-left, top-center, top-right, center, bottom-left, bottom-center, bottom-right
+  maxOverlayWidth        Int?
+  maxOverlayHeight       Int?
+  opaqueBackground       Boolean  @default(false)
+  overlayThemePreset     String   @default("fresh-green") // fresh-green, forest, mint, ocean, sunset, dark, custom
+  overlayCustomTheme     Json?
+  updatedAt              DateTime @updatedAt
+
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  currentMatch Match?     @relation(fields: [currentMatchId], references: [id], onDelete: SetNull)
+
+  @@index([tournamentId])
+  @@index([currentMatchId])
+}
