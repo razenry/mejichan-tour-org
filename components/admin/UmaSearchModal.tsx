@@ -12,6 +12,7 @@ import {
   Shirt,
   User,
 } from "lucide-react";
+import { Skeleton } from "@/components/ui/Skeleton";
 
 interface CharacterSummary {
   id: number;
@@ -262,6 +263,13 @@ export function UmaSearchModal({
                   }}
                   autoFocus
                 />
+                {loadingCharacters && results.length > 0 && (
+                  <Loader2
+                    className="w-3.5 h-3.5 animate-spin absolute right-8 top-1/2 -translate-y-1/2"
+                    style={{ color: "var(--theme-primary-deep)" }}
+                    aria-label="Memperbarui hasil pencarian"
+                  />
+                )}
                 {query && (
                   <button
                     type="button"
@@ -276,16 +284,23 @@ export function UmaSearchModal({
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-              {loadingCharacters ? (
-                <div
-                  className="flex flex-col items-center justify-center py-16 text-xs gap-2"
-                  style={{ color: "var(--theme-text-muted)" }}
-                >
-                  <Loader2
-                    className="w-5 h-5 animate-spin"
-                    style={{ color: "var(--theme-primary-deep)" }}
-                  />
-                  <span>Searching Uma characters...</span>
+              {loadingCharacters && results.length === 0 ? (
+                <div role="status" aria-busy="true" className="space-y-1.5">
+                  <span
+                    className="text-[11px] font-bold block px-1 pb-1"
+                    style={{ color: "var(--theme-text-muted)" }}
+                  >
+                    Mencari karakter Uma…
+                  </span>
+                  {Array.from({ length: 7 }).map((_, i) => (
+                    <div key={i} className="flex items-center gap-2.5 p-2">
+                      <Skeleton className="w-10 h-10 rounded-full shrink-0" />
+                      <div className="flex-1 space-y-1.5">
+                        <Skeleton className="h-3 w-1/2" />
+                        <Skeleton className="h-2.5 w-1/3" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : results.length === 0 ? (
                 <div
@@ -412,15 +427,16 @@ export function UmaSearchModal({
                   </div>
 
                   {loadingOutfits ? (
-                    <div
-                      className="flex items-center justify-center py-10 gap-2 text-xs"
-                      style={{ color: "var(--theme-text-muted)" }}
-                    >
-                      <Loader2
-                        className="w-4 h-4 animate-spin"
-                        style={{ color: "var(--theme-primary-deep)" }}
-                      />
-                      <span>Loading outfit variants...</span>
+                    <div role="status" aria-busy="true" className="space-y-2">
+                      <span
+                        className="text-[11px] font-bold block"
+                        style={{ color: "var(--theme-text-muted)" }}
+                      >
+                        Memuat varian outfit…
+                      </span>
+                      {Array.from({ length: 3 }).map((_, i) => (
+                        <Skeleton key={i} className="h-14 w-full" />
+                      ))}
                     </div>
                   ) : outfits.length === 0 ? (
                     <div

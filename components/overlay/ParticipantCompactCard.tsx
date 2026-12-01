@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import Image from "next/image";
 import type { ComputedLayoutMetrics, NormalizedParticipant } from "@/lib/overlayLayout";
 import { getGateBadgeStyle } from "@/lib/overlayLayout";
@@ -24,7 +25,7 @@ interface ParticipantCompactCardProps {
   accentColorOverride?: string | null;
 }
 
-export function ParticipantCompactCard({
+export const ParticipantCompactCard = memo(function ParticipantCompactCard({
   participant,
   metrics,
   visibility,
@@ -39,24 +40,34 @@ export function ParticipantCompactCard({
       ? "2px"
       : "8px";
 
-  const showPrimaryRow = visibility.showPlayerName || (visibility.showRunningStyle && participant.runningStyle);
-  const showSecondaryRow =
-    visibility.showUmaName || (visibility.showOutfitName && Boolean(participant.uma?.outfitName));
+  const showPrimaryRow =
+    visibility.showPlayerName || (visibility.showRunningStyle && Boolean(participant.runningStyle));
+  const showUmaRow = visibility.showUmaName;
+  const showOutfitRow = visibility.showOutfitName;
 
   const accentBarColor =
     accentColorOverride || participant.uma?.accentColor || theme.primaryDeep;
+
+  // Consistent vertical height so every participant card aligns identically across columns & rows
+  const lineCount =
+    (showPrimaryRow ? 1 : 0) + (showUmaRow ? 1 : 0) + (showOutfitRow ? 1 : 0);
+  const textBlockMinHeight =
+    lineCount >= 3
+      ? Math.round(metrics.playerFontPx * 1.25 + metrics.umaFontPx * 1.25 + metrics.metaFontPx * 1.25 + 6)
+      : Math.max(metrics.portraitPx, Math.round(metrics.playerFontPx * 1.25 + metrics.umaFontPx * 1.25 + 4));
 
   return (
     <div
       className="flex items-center overflow-hidden transition-all"
       style={{
-        width: "100%",
-        minWidth: `${metrics.cardMinWidthPx}px`,
-        maxWidth: `${metrics.cardMaxWidthPx}px`,
+        width: `${metrics.cardWidthPx}px`,
+        minWidth: `${metrics.cardWidthPx}px`,
+        maxWidth: `${metrics.cardWidthPx}px`,
+        minHeight: `${Math.max(metrics.portraitPx, textBlockMinHeight) + metrics.cardPadY * 2}px`,
         padding: `${metrics.cardPadY}px ${metrics.cardPadX}px`,
-        gap: `${Math.max(6, Math.round(metrics.gapPx * 1.05))}px`,
+        gap: `${Math.max(7, Math.round(metrics.gapPx * 1.1))}px`,
         borderRadius: "10px",
-        backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.94 : 0.96),
+        backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.94 : 0.97),
         border: `1px solid ${theme.border}`,
         boxShadow: theme.isDark
           ? "0 2px 8px rgba(0,0,0,0.35)"
@@ -67,8 +78,8 @@ export function ParticipantCompactCard({
       <div
         className="shrink-0 rounded-full"
         style={{
-          width: "3px",
-          height: `${Math.max(24, Math.round(metrics.portraitPx * 0.78))}px`,
+          width: "3.5px",
+          height: `${Math.max(28, Math.round(metrics.portraitPx * 0.85))}px`,
           backgroundColor: accentBarColor,
         }}
       />
@@ -128,17 +139,21 @@ export function ParticipantCompactCard({
         </div>
       )}
 
-      {/* Text stack: Player + Running Style on top, Character + Outfit below */}
-      <div className="min-w-0 flex-1 flex flex-col justify-center" style={{ gap: "2px" }}>
+      {/* Dedicated non-wrapping lines: Player + Style | Character Name | Outfit Name */}
+      <div
+        className="min-w-0 flex-1 flex flex-col justify-center"
+        style={{ gap: "2px", minHeight: `${textBlockMinHeight}px` }}
+      >
         {showPrimaryRow && (
-          <div className="flex items-center justify-between gap-1.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 min-w-0">
             {visibility.showPlayerName && (
               <span
-                className="font-extrabold truncate font-display leading-tight"
+                className="font-extrabold whitespace-nowrap truncate font-display leading-tight"
                 style={{
                   fontSize: `${metrics.playerFontPx}px`,
                   color: theme.text,
                 }}
+                title={participant.playerName}
               >
                 {participant.playerName}
               </span>
@@ -146,7 +161,7 @@ export function ParticipantCompactCard({
 
             {visibility.showRunningStyle && participant.runningStyle && (
               <span
-                className="shrink-0 font-bold uppercase tracking-wide rounded px-1.5 py-0.5 leading-none"
+                className="shrink-0 font-bold uppercase tracking-wide whitespace-nowrap rounded px-1.5 py-0.5 leading-none"
                 style={{
                   fontSize: `${Math.max(8, metrics.metaFontPx - 1)}px`,
                   backgroundColor: participant.runningStyle.bg,
@@ -160,34 +175,32 @@ export function ParticipantCompactCard({
           </div>
         )}
 
-        {showSecondaryRow && (
-          <div className="flex items-center gap-1.5 min-w-0 leading-tight">
-            {visibility.showUmaName && (
-              <span
-                className="font-semibold truncate"
-                style={{
-                  fontSize: `${metrics.umaFontPx}px`,
-                  color: theme.primaryDeep,
-                }}
-              >
-                {participant.uma?.characterName || "No Uma Selected"}
-              </span>
-            )}
+        {showUmaRow && (
+          <span
+            className="font-bold whitespace-nowrap truncate leading-tight block"
+            style={{
+              fontSize: `${metrics.umaFontPx}px`,
+              color: theme.primaryDeep,
+            }}
+            title={participant.uma?.characterName || "No Uma Selected"}
+          >
+            {participant.uma?.characterName || "No Uma Selected"}
+          </span>
+        )}
 
-            {visibility.showOutfitName && participant.uma?.outfitName && (
-              <span
-                className="truncate font-medium"
-                style={{
-                  fontSize: `${metrics.metaFontPx}px`,
-                  color: theme.textMuted,
-                }}
-              >
-                {visibility.showUmaName ? `· ${participant.uma.outfitName}` : participant.uma.outfitName}
-              </span>
-            )}
-          </div>
+        {showOutfitRow && (
+          <span
+            className="font-medium whitespace-nowrap truncate leading-tight block"
+            style={{
+              fontSize: `${metrics.metaFontPx}px`,
+              color: theme.textMuted,
+            }}
+            title={participant.uma?.outfitName || "Original"}
+          >
+            {participant.uma?.outfitName || (participant.uma ? "Original" : "—")}
+          </span>
         )}
       </div>
     </div>
   );
-}
+});

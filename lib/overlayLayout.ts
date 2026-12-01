@@ -320,6 +320,7 @@ export interface ComputedLayoutMetrics {
   maxWidth: number;
   maxHeight: number;
   individualColumns: number;
+  teamGridColumns: number;
   portraitPx: number;
   gatePx: number;
   gapPx: number;
@@ -329,6 +330,7 @@ export interface ComputedLayoutMetrics {
   playerFontPx: number;
   umaFontPx: number;
   metaFontPx: number;
+  cardWidthPx: number;
   cardMinWidthPx: number;
   cardMaxWidthPx: number;
 }
@@ -376,43 +378,57 @@ export function computeOverlayLayout(input: LayoutComputeInput): ComputedLayoutM
       : "balanced");
 
   // Base scale factors by preset
-  const presetScale = preset === "compact" ? 0.86 : preset === "comfortable" ? 1.12 : 1;
-  const canvasScale = is720p ? 0.8 : 1;
-  const denseScale = autoFit && count > 12 ? 0.86 : autoFit && count > 9 ? 0.92 : 1;
+  const presetScale = preset === "compact" ? 0.9 : preset === "comfortable" ? 1.12 : 1;
+  const canvasScale = is720p ? 0.82 : 1;
+  const denseScale = autoFit && count > 12 ? 0.88 : autoFit && count > 9 ? 0.94 : 1;
 
-  // Portrait size
+  // Portrait size — clearly distinguishable across sm / md / lg
   const basePortrait =
-    input.portraitSize === "sm" ? 32 : input.portraitSize === "lg" ? 48 : 38;
+    input.portraitSize === "sm" ? 30 : input.portraitSize === "lg" ? 58 : 44;
   const portraitPx = Math.max(
-    28,
-    Math.min(60, Math.round(basePortrait * presetScale * canvasScale * denseScale))
+    26,
+    Math.min(72, Math.round(basePortrait * canvasScale * (autoFit ? denseScale : 1)))
   );
 
-  const gatePx = Math.max(20, Math.min(28, Math.round(portraitPx * 0.58)));
+  const gatePx = Math.max(20, Math.min(32, Math.round(portraitPx * 0.56)));
 
-  // Spacing
+  // Spacing — clearly distinguishable across tight / normal / relaxed
   const baseGap =
-    input.cardSpacing === "tight" ? 5 : input.cardSpacing === "relaxed" ? 11 : 7;
-  const gapPx = Math.max(4, Math.round(baseGap * presetScale * canvasScale));
-  const teamGapPx = Math.max(6, Math.round((baseGap + 4) * presetScale * canvasScale));
+    input.cardSpacing === "tight" ? 4 : input.cardSpacing === "relaxed" ? 16 : 9;
+  const gapPx = Math.max(3, Math.round(baseGap * canvasScale));
+  const teamGapPx = Math.max(5, Math.round((baseGap + 4) * canvasScale));
 
   const cardPadX = Math.max(
-    7,
-    Math.round((preset === "compact" ? 8 : preset === "comfortable" ? 12 : 10) * canvasScale)
+    6,
+    Math.round(
+      (input.cardSpacing === "tight"
+        ? 7
+        : input.cardSpacing === "relaxed"
+        ? 14
+        : 10) * canvasScale
+    )
   );
   const cardPadY = Math.max(
     4,
-    Math.round((preset === "compact" ? 5 : preset === "comfortable" ? 9 : 6) * canvasScale)
+    Math.round(
+      (input.cardSpacing === "tight"
+        ? 4
+        : input.cardSpacing === "relaxed"
+        ? 10
+        : 7) * canvasScale
+    )
   );
 
-  // Typography (never shrink below readable broadcast threshold!)
-  const textScale =
-    input.textSize === "sm" ? 0.9 : input.textSize === "lg" ? 1.12 : 1;
-  const playerFontPx = Math.max(11, Math.min(17, Math.round(13 * textScale * canvasScale)));
-  const umaFontPx = Math.max(10, Math.min(15, Math.round(11.5 * textScale * canvasScale)));
-  const metaFontPx = Math.max(9, Math.min(13, Math.round(10 * textScale * canvasScale)));
+  // Typography — clearly distinguishable across sm / md / lg while staying readable
+  const playerBase = input.textSize === "sm" ? 11.5 : input.textSize === "lg" ? 16.5 : 13.5;
+  const umaBase = input.textSize === "sm" ? 10 : input.textSize === "lg" ? 14 : 12;
+  const metaBase = input.textSize === "sm" ? 9 : input.textSize === "lg" ? 12 : 10.5;
 
-  // Individual column count (content-driven!)
+  const playerFontPx = Math.max(10, Math.min(19, Math.round(playerBase * canvasScale)));
+  const umaFontPx = Math.max(9, Math.min(16, Math.round(umaBase * canvasScale)));
+  const metaFontPx = Math.max(8, Math.min(14, Math.round(metaBase * canvasScale)));
+
+  // Individual column count (content-driven, or exact manual override)
   let individualColumns: number;
   if (input.gridColumns && input.gridColumns >= 1 && input.gridColumns <= 9) {
     individualColumns = Math.min(count, input.gridColumns);
@@ -423,26 +439,30 @@ export function computeOverlayLayout(input: LayoutComputeInput): ComputedLayoutM
   } else {
     if (count === 1) individualColumns = 1;
     else if (count <= 3) individualColumns = count;
-    else if (count <= 6) individualColumns = is720p ? 3 : 3;
-    else if (count <= 9) individualColumns = is720p ? 3 : 3;
+    else if (count <= 6) individualColumns = 3;
+    else if (count <= 9) individualColumns = 3;
     else if (count <= 12) individualColumns = 4;
     else individualColumns = is720p ? 5 : 6;
   }
 
-  // Card width bounds (content-sized, compact, no bloated minimum width!)
-  const baseCardMin = is720p ? 185 : 215;
-  const baseCardMax = is720p ? 255 : 300;
-  const cardMinWidthPx = Math.round(
-    baseCardMin * (preset === "compact" ? 0.88 : preset === "comfortable" ? 1.08 : 1)
-  );
-  const cardMaxWidthPx = Math.round(
-    baseCardMax * (preset === "compact" ? 0.9 : preset === "comfortable" ? 1.1 : 1)
-  );
+  // Team outer grid column count (honors manual gridColumns directly in Team Mode!)
+  const teamCount = Math.max(1, input.teamCount);
+  let teamGridColumns: number;
+  if (input.gridColumns && input.gridColumns >= 1 && input.gridColumns <= 9) {
+    teamGridColumns = Math.min(teamCount, input.gridColumns);
+  } else if (isVertical) {
+    teamGridColumns = Math.min(teamCount, 2);
+  } else if (is720p) {
+    teamGridColumns = Math.min(teamCount, 4);
+  } else {
+    teamGridColumns = Math.min(teamCount, 5);
+  }
 
+  // Uniform card width so every participant container has the exact same size
   const safeMarginX = is720p ? 32 : 56;
   const safeMarginY = is720p ? 32 : 56;
   const defaultMaxW = canvasWidth - safeMarginX;
-  const defaultMaxH = Math.round(canvasHeight * 0.78);
+  const defaultMaxH = Math.round(canvasHeight * 0.82);
 
   const maxWidth =
     input.maxOverlayWidth && input.maxOverlayWidth >= 240
@@ -453,12 +473,41 @@ export function computeOverlayLayout(input: LayoutComputeInput): ComputedLayoutM
       ? Math.min(canvasHeight - safeMarginY, input.maxOverlayHeight)
       : defaultMaxH;
 
+  const baseCardWidth = is720p ? 248 : 308;
+  const textWidthBonus = input.textSize === "lg" ? 28 : input.textSize === "sm" ? -18 : 0;
+  let cardWidthPx = Math.round((baseCardWidth + textWidthBonus) * presetScale);
+
+  // When Auto Fit is enabled, smoothly scale cardWidthPx to fit all active columns inside maxWidth
+  if (autoFit) {
+    const containerOverhead = Math.max(6, gapPx) * 2 + 8;
+    if (input.mode === "individual" && individualColumns > 0) {
+      const maxAllowed = Math.floor(
+        (maxWidth - containerOverhead - gapPx * (individualColumns - 1)) / individualColumns
+      );
+      if (maxAllowed >= 150) {
+        cardWidthPx = Math.min(cardWidthPx, maxAllowed);
+      }
+    } else if (input.mode === "team" && teamGridColumns > 0) {
+      const teamInnerOverhead = Math.max(6, gapPx) * 2 + 4;
+      const maxAllowed = Math.floor(
+        (maxWidth - teamGapPx * (teamGridColumns - 1)) / teamGridColumns - teamInnerOverhead
+      );
+      if (maxAllowed >= 155) {
+        cardWidthPx = Math.min(cardWidthPx, maxAllowed);
+      }
+    }
+  }
+
+  const cardMinWidthPx = cardWidthPx;
+  const cardMaxWidthPx = cardWidthPx;
+
   return {
     canvasWidth,
     canvasHeight,
     maxWidth,
     maxHeight,
     individualColumns,
+    teamGridColumns,
     portraitPx,
     gatePx,
     gapPx,
@@ -468,6 +517,7 @@ export function computeOverlayLayout(input: LayoutComputeInput): ComputedLayoutM
     playerFontPx,
     umaFontPx,
     metaFontPx,
+    cardWidthPx,
     cardMinWidthPx,
     cardMaxWidthPx,
   };

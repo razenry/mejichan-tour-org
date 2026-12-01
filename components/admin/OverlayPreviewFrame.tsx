@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { getCanvasDimensions } from "@/lib/overlayLayout";
 import { markOverlayPreviewChecked } from "@/components/admin/SetupChecklist";
+import { PreviewSkeleton } from "@/components/ui/Skeleton";
 
 interface OverlayPreviewFrameProps {
   src: string;
@@ -13,7 +14,39 @@ interface OverlayPreviewFrameProps {
   title?: string;
 }
 
-export function OverlayPreviewFrame({
+interface PreviewIframeProps {
+  src: string;
+  width: number;
+  height: number;
+  scale: number;
+  title: string;
+}
+
+/** Keyed by src/refreshKey by the parent, so `loaded` resets naturally on every reload. */
+function PreviewIframe({ src, width, height, scale, title }: PreviewIframeProps) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <>
+      <iframe
+        src={src}
+        loading="lazy"
+        onLoad={() => setLoaded(true)}
+        className="origin-top-left border-0 pointer-events-none block"
+        style={{
+          width: `${width}px`,
+          height: `${height}px`,
+          transform: `scale(${scale})`,
+          opacity: loaded ? 1 : 0,
+          transition: "opacity 150ms",
+        }}
+        title={title}
+      />
+      {!loaded && <PreviewSkeleton />}
+    </>
+  );
+}
+
+function OverlayPreviewFrameBase({
   src,
   canvasPreset = "1080p",
   badgeLabel,
@@ -25,7 +58,6 @@ export function OverlayPreviewFrame({
   const [scale, setScale] = useState(0.28);
 
   const { width, height } = getCanvasDimensions(canvasPreset);
-  const aspectRatio = `${width} / ${height}`;
 
   useEffect(() => {
     if (matchId) {
@@ -55,20 +87,17 @@ export function OverlayPreviewFrame({
       ref={containerRef}
       className="relative w-full rounded-xl overflow-hidden obs-transparency-grid"
       style={{
-        aspectRatio,
+        aspectRatio: `${width} / ${height}`,
         maxHeight: canvasPreset === "vertical" ? "520px" : undefined,
         border: "1.5px solid var(--theme-border)",
       }}
     >
-      <iframe
-        key={refreshKey}
+      <PreviewIframe
+        key={`${src}|${refreshKey ?? ""}|${canvasPreset}`}
         src={src}
-        className="origin-top-left border-0 pointer-events-none block"
-        style={{
-          width: `${width}px`,
-          height: `${height}px`,
-          transform: `scale(${scale})`,
-        }}
+        width={width}
+        height={height}
+        scale={scale}
         title={title}
       />
 
@@ -98,3 +127,5 @@ export function OverlayPreviewFrame({
     </div>
   );
 }
+
+export const OverlayPreviewFrame = memo(OverlayPreviewFrameBase);

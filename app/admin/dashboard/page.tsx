@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { useTournaments } from "@/lib/useTournaments";
+import { DashboardSkeleton, ErrorState } from "@/components/ui/Skeleton";
 import { SetupChecklist } from "@/components/admin/SetupChecklist";
 import { OverlayPreviewFrame } from "@/components/admin/OverlayPreviewFrame";
 import {
@@ -73,46 +75,20 @@ interface TournamentSummary {
 }
 
 export default function DashboardPage() {
-  const [tournaments, setTournaments] = useState<TournamentSummary[]>([]);
+  const {
+    tournaments,
+    loaded,
+    error: loadError,
+    refresh: fetchTournaments,
+  } = useTournaments<TournamentSummary>(8000);
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("");
   const [updatingMode, setUpdatingMode] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const selectedTournamentIdRef = useRef(selectedTournamentId);
-
-  useEffect(() => {
-    selectedTournamentIdRef.current = selectedTournamentId;
-  }, [selectedTournamentId]);
-
-  const fetchTournaments = useCallback(async () => {
-    try {
-      const res = await fetch("/api/tournaments", { cache: "no-store" });
-      const json = await res.json();
-      if (json.success && json.data.length > 0) {
-        setTournaments(json.data);
-        if (!selectedTournamentIdRef.current) {
-          const active =
-            json.data.find((t: TournamentSummary) => t.status === "Live") ||
-            json.data[0];
-          setSelectedTournamentId(active.id);
-        }
-      }
-    } catch (err) {
-      console.error("Error fetching tournaments:", err);
-    }
-  }, []);
-
-  useEffect(() => {
-    queueMicrotask(() => {
-      void fetchTournaments();
-    });
-    const interval = setInterval(() => {
-      void fetchTournaments();
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [fetchTournaments]);
 
   const tournament =
-    tournaments.find((t) => t.id === selectedTournamentId) || tournaments[0];
+    tournaments.find((t) => t.id === selectedTournamentId) ||
+    tournaments.find((t) => t.status === "Live") ||
+    tournaments[0];
   const overlay = tournament?.overlaySettings;
   const currentMatch = overlay?.currentMatch;
 
@@ -159,10 +135,14 @@ export default function DashboardPage() {
       tournament={tournament}
       currentMatch={currentMatch}
       overlayMode={overlay?.overlayMode}
+      loading={!loaded}
     >
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Empty State: No Tournament */}
-        {!tournament ? (
+        {!loaded ? (
+          <DashboardSkeleton />
+        ) : loadError && !tournament ? (
+          <ErrorState message={loadError} onRetry={() => void fetchTournaments()} />
+        ) : !tournament ? (
           <div
             className="rounded-2xl p-10 text-center space-y-3"
             style={{
@@ -238,7 +218,7 @@ export default function DashboardPage() {
               <div className="flex flex-wrap items-center gap-2.5">
                 {tournaments.length > 1 && (
                   <select
-                    value={selectedTournamentId}
+                    value={tournament.id}
                     onChange={(e) => setSelectedTournamentId(e.target.value)}
                     className="px-3 py-1.5 rounded-lg text-xs font-bold focus:outline-none"
                     style={{
@@ -662,3 +642,4 @@ export default function DashboardPage() {
     </AdminShell>
   );
 }
+

@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { TournamentSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     const rawTournaments = await prisma.tournament.findMany({
@@ -16,16 +18,7 @@ export async function GET() {
               include: {
                 matchTeams: {
                   orderBy: { order: "asc" },
-                  include: {
-                    team: {
-                      include: {
-                        members: {
-                          orderBy: { order: "asc" },
-                          include: { player: true },
-                        },
-                      },
-                    },
-                  },
+                  include: { team: true },
                 },
                 participants: {
                   orderBy: { order: "asc" },
@@ -39,11 +32,7 @@ export async function GET() {
                   orderBy: { selectionOrder: "asc" },
                   include: {
                     character: true,
-                    outfit: {
-                      include: {
-                        outfitSkills: { include: { skill: true } },
-                      },
-                    },
+                    outfit: true,
                     player: true,
                   },
                 },

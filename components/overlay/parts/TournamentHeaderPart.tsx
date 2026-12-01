@@ -21,7 +21,9 @@ export function TournamentHeaderPart({ data }: { data: OverlayData }) {
         className="inline-flex items-center gap-3 px-4 py-2 rounded-xl backdrop-blur-md"
         style={{
           backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.94 : 0.96),
-          border: `1.5px solid ${theme.border}`,
+          borderTop: `1.5px solid ${theme.border}`,
+          borderRight: `1.5px solid ${theme.border}`,
+          borderBottom: `1.5px solid ${theme.border}`,
           borderLeft: `4px solid ${theme.primaryDeep}`,
           boxShadow: theme.isDark
             ? "0 6px 20px rgba(0,0,0,0.45)"

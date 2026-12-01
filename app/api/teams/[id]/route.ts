@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { TeamSchema } from "@/lib/validations";
+import { TeamUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
 
 export async function PUT(
@@ -10,7 +10,7 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await req.json();
-    const validated = TeamSchema.partial().parse(body);
+    const validated = TeamUpdateSchema.parse(body);
 
     const team = await prisma.team.update({
       where: { id },

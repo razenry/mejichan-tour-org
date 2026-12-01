@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ThemeCustomizerModal } from "@/components/admin/ThemeCustomizerModal";
 import { OnboardingModal } from "@/components/admin/OnboardingModal";
+import { Skeleton } from "@/components/ui/Skeleton";
 import {
   LayoutDashboard,
   Trophy,
@@ -45,6 +46,7 @@ interface AdminShellProps {
   isMatchPublished?: boolean;
   onPublishMatch?: () => void;
   publishing?: boolean;
+  loading?: boolean;
 }
 
 export function AdminShell({
@@ -56,6 +58,7 @@ export function AdminShell({
   isMatchPublished,
   onPublishMatch,
   publishing,
+  loading = false,
 }: AdminShellProps) {
   const pathname = usePathname();
   const [themeModalOpen, setThemeModalOpen] = useState(false);
@@ -176,20 +179,31 @@ export function AdminShell({
               Live Broadcast
             </span>
             <div className="flex items-center gap-1.5">
-              <span
-                className="w-2 h-2 rounded-full animate-pulse"
-                style={{ backgroundColor: "var(--theme-primary-deep)" }}
-              />
-              <span
-                className="text-[10px] font-mono font-extrabold uppercase"
-                style={{ color: "var(--theme-primary-deep)" }}
-              >
-                {overlayMode || "LOBBY"}
-              </span>
+              {loading ? (
+                <Skeleton className="h-3.5 w-14" />
+              ) : (
+                <>
+                  <span
+                    className="w-2 h-2 rounded-full animate-pulse"
+                    style={{ backgroundColor: "var(--theme-primary-deep)" }}
+                  />
+                  <span
+                    className="text-[10px] font-mono font-extrabold uppercase"
+                    style={{ color: "var(--theme-primary-deep)" }}
+                  >
+                    {overlayMode || "LOBBY"}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
-          {tournament && (
+          {loading ? (
+            <div className="space-y-1.5">
+              <Skeleton className="h-8 w-full" />
+              <Skeleton className="h-7 w-full" />
+            </div>
+          ) : tournament ? (
             <div className="space-y-1.5">
               <Link
                 href="/admin/overlay"
@@ -224,7 +238,7 @@ export function AdminShell({
                 <ExternalLink className="w-3 h-3" style={{ color: "var(--theme-text-muted)" }} />
               </a>
             </div>
-          )}
+          ) : null}
         </div>
       </aside>
 
@@ -240,7 +254,13 @@ export function AdminShell({
         >
           {/* Left: Tournament / Group / Match Status */}
           <div className="flex items-center gap-2 min-w-0">
-            {tournament ? (
+            {loading ? (
+              <div className="flex items-center gap-2" role="status" aria-busy="true">
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-4 w-32" />
+              </div>
+            ) : tournament ? (
               <div className="flex items-center gap-2 text-xs min-w-0">
                 <span className="font-extrabold font-display truncate">{tournament.name}</span>
 

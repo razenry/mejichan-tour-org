@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { GroupSchema } from "@/lib/validations";
+import { GroupUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
 
 export async function PUT(
@@ -10,7 +10,7 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await req.json();
-    const validated = GroupSchema.partial().parse(body);
+    const validated = GroupUpdateSchema.parse(body);
 
     const group = await prisma.group.update({
       where: { id },

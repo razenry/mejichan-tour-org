@@ -233,7 +233,9 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
                       className="flex items-center justify-between p-3 rounded-lg"
                       style={{
                         backgroundColor: theme.surface,
-                        border: `1px solid ${theme.border}`,
+                        borderTop: `1px solid ${theme.border}`,
+                        borderRight: `1px solid ${theme.border}`,
+                        borderBottom: `1px solid ${theme.border}`,
                         borderLeft: `4px solid ${team.color}`,
                       }}
                     >

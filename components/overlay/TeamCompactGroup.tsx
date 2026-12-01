@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { memo } from "react";
 import type { ComputedLayoutMetrics, TeamGroupData } from "@/lib/overlayLayout";
 import { computeTeamInternalColumns } from "@/lib/overlayLayout";
 import type { ThemeTokens } from "@/lib/themes";
@@ -23,7 +23,7 @@ interface TeamCompactGroupProps {
   theme: ThemeTokens;
 }
 
-export function TeamCompactGroup({
+export const TeamCompactGroup = memo(function TeamCompactGroup({
   team,
   totalTeams,
   metrics,
@@ -47,18 +47,25 @@ export function TeamCompactGroup({
   );
 
   const showHeader = showTeamName || showTeamLogo || showTeamColor;
+  const gridPad = Math.max(6, metrics.gapPx);
+  // Exact uniform container width derived strictly from column count * uniform cardWidthPx
+  const exactContainerWidth =
+    cols * metrics.cardWidthPx + (cols - 1) * metrics.gapPx + gridPad * 2 + 3;
 
   return (
     <div
       className="flex flex-col overflow-hidden"
       style={{
-        width: "fit-content",
-        height: "fit-content",
+        width: `${exactContainerWidth}px`,
+        minWidth: `${exactContainerWidth}px`,
         maxWidth: "100%",
+        height: "fit-content",
         borderRadius: "12px",
-        backgroundColor: hexToRgba(theme.surfaceMuted, theme.isDark ? 0.92 : 0.94),
-        border: `1.5px solid ${theme.border}`,
+        backgroundColor: hexToRgba(theme.surfaceMuted, theme.isDark ? 0.92 : 0.95),
         borderTop: showTeamColor ? `3px solid ${team.teamColor}` : `1.5px solid ${theme.border}`,
+        borderRight: `1.5px solid ${theme.border}`,
+        borderBottom: `1.5px solid ${theme.border}`,
+        borderLeft: `1.5px solid ${theme.border}`,
         boxShadow: theme.isDark
           ? "0 6px 20px rgba(0,0,0,0.45)"
           : "0 6px 20px rgba(36, 107, 75, 0.12)",
@@ -76,7 +83,7 @@ export function TeamCompactGroup({
             borderBottom: `1px solid ${theme.border}`,
           }}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             {showTeamColor && (
               <span
                 className="shrink-0 rounded-full"
@@ -90,24 +97,22 @@ export function TeamCompactGroup({
             )}
 
             {showTeamLogo && team.teamLogoUrl && (
-              <div className="relative w-5 h-5 rounded overflow-hidden shrink-0 border border-black/10 bg-white">
-                <Image
+              <div className="relative w-5 h-5 rounded overflow-hidden shrink-0 border border-black/10 bg-white flex items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
                   src={team.teamLogoUrl}
                   alt={team.teamName}
-                  fill
-                  sizes="20px"
-                  className="object-contain"
+                  className="w-full h-full object-contain"
                 />
               </div>
             )}
 
             {showTeamName && (
               <span
-                className="font-black uppercase tracking-wide font-display truncate"
+                className="font-black uppercase tracking-wide font-display whitespace-nowrap truncate"
                 style={{
                   fontSize: `${Math.max(11, metrics.playerFontPx)}px`,
                   color: theme.text,
-                  maxWidth: `${Math.max(180, cols * metrics.cardMinWidthPx - 56)}px`,
                 }}
                 title={team.teamName}
               >
@@ -130,16 +135,16 @@ export function TeamCompactGroup({
         </div>
       )}
 
-      {/* Content-driven participant grid sized strictly to this team's member count */}
+      {/* Uniform-width participant grid sized strictly to this team's member count */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: `repeat(${cols}, minmax(${metrics.cardMinWidthPx}px, auto))`,
+          gridTemplateColumns: `repeat(${cols}, ${metrics.cardWidthPx}px)`,
           gridAutoRows: "min-content",
           alignContent: "start",
           justifyContent: "start",
           gap: `${metrics.gapPx}px`,
-          padding: `${Math.max(6, metrics.gapPx)}px`,
+          padding: `${gridPad}px`,
           width: "fit-content",
           height: "fit-content",
         }}
@@ -157,4 +162,4 @@ export function TeamCompactGroup({
       </div>
     </div>
   );
-}
+});

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { TournamentSchema } from "@/lib/validations";
+import { TournamentUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
 
 export async function GET(
@@ -145,7 +145,7 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await req.json();
-    const validated = TournamentSchema.partial().parse(body);
+    const validated = TournamentUpdateSchema.parse(body);
 
     const tournament = await prisma.tournament.update({
       where: { id },

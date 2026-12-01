@@ -1,8 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { useTournaments } from "@/lib/useTournaments";
+import { ErrorState, TournamentsSkeleton } from "@/components/ui/Skeleton";
+import { TeamLogoUpload } from "@/components/admin/TeamLogoUpload";
+import { EditTeamModal, type EditableTeam } from "@/components/admin/EditTeamModal";
 import {
   Trophy,
   Plus,
@@ -64,13 +68,13 @@ interface Tournament {
 }
 
 export default function TournamentsPage() {
-  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const {
+    tournaments,
+    loaded,
+    error: loadError,
+    refresh: fetchTournaments,
+  } = useTournaments<Tournament>();
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("");
-  const selectedTournamentIdRef = useRef(selectedTournamentId);
-
-  useEffect(() => {
-    selectedTournamentIdRef.current = selectedTournamentId;
-  }, [selectedTournamentId]);
 
   // Create tournament
   const [isCreatingTournament, setIsCreatingTournament] = useState(false);
@@ -90,12 +94,13 @@ export default function TournamentsPage() {
   const [isAddingGroup, setIsAddingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
 
-  // Team creation
+  // Team creation & editing
   const [isAddingTeam, setIsAddingTeam] = useState(false);
   const [newTeamName, setNewTeamName] = useState("");
   const [newTeamShortName, setNewTeamShortName] = useState("");
-  const [newTeamLogoUrl, setNewTeamLogoUrl] = useState("");
+  const [newTeamLogoUrl, setNewTeamLogoUrl] = useState<string | null>(null);
   const [newTeamColor, setNewTeamColor] = useState("#246B4B");
+  const [editingTeam, setEditingTeam] = useState<EditableTeam | null>(null);
 
   // Player addition
   const [addingPlayerTeamId, setAddingPlayerTeamId] = useState<string | null>(null);
@@ -109,30 +114,10 @@ export default function TournamentsPage() {
     setTimeout(() => setFeedback(null), 2500);
   };
 
-  const fetchTournaments = useCallback(async () => {
-    try {
-      const res = await fetch("/api/tournaments", { cache: "no-store" });
-      const json = await res.json();
-      if (json.success) {
-        setTournaments(json.data);
-        if (!selectedTournamentIdRef.current && json.data.length > 0) {
-          const live = json.data.find((t: Tournament) => t.status === "Live") || json.data[0];
-          setSelectedTournamentId(live.id);
-        }
-      }
-    } catch (err) {
-      console.error("Failed to fetch tournaments:", err);
-    }
-  }, []);
-
-  useEffect(() => {
-    queueMicrotask(() => {
-      void fetchTournaments();
-    });
-  }, [fetchTournaments]);
-
   const selectedTournament =
-    tournaments.find((t) => t.id === selectedTournamentId) || tournaments[0];
+    tournaments.find((t) => t.id === selectedTournamentId) ||
+    tournaments.find((t) => t.status === "Live") ||
+    tournaments[0];
 
   const handleCreateTournament = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,7 +230,7 @@ export default function TournamentsPage() {
           tournamentId: selectedTournament.id,
           name: newTeamName.trim(),
           shortName: newTeamShortName.trim() || null,
-          logoUrl: newTeamLogoUrl.trim() || null,
+          logoUrl: newTeamLogoUrl || null,
           color: newTeamColor,
           order: selectedTournament.teams.length + 1,
         }),
@@ -255,7 +240,7 @@ export default function TournamentsPage() {
         setIsAddingTeam(false);
         setNewTeamName("");
         setNewTeamShortName("");
-        setNewTeamLogoUrl("");
+        setNewTeamLogoUrl(null);
         showFeedback("Team added.");
       }
     } catch (err) {
@@ -314,7 +299,7 @@ export default function TournamentsPage() {
   };
 
   return (
-    <AdminShell tournament={selectedTournament}>
+    <AdminShell tournament={selectedTournament} loading={!loaded}>
       <div className="max-w-7xl mx-auto space-y-6">
         {feedback && (
           <div
@@ -358,8 +343,12 @@ export default function TournamentsPage() {
           </button>
         </div>
 
-        {/* Empty State if no tournaments */}
-        {tournaments.length === 0 ? (
+        {/* Loading / error / empty are three different states — never show "empty" while loading */}
+        {!loaded ? (
+          <TournamentsSkeleton />
+        ) : loadError && tournaments.length === 0 ? (
+          <ErrorState message={loadError} onRetry={() => void fetchTournaments()} />
+        ) : tournaments.length === 0 ? (
           <div
             className="p-10 rounded-2xl text-center space-y-3"
             style={{
@@ -759,31 +748,20 @@ export default function TournamentsPage() {
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="text"
-                            maxLength={12}
-                            placeholder="Short tag (optional, e.g. SPC)"
-                            value={newTeamShortName}
-                            onChange={(e) => setNewTeamShortName(e.target.value)}
-                            className="px-2.5 py-1.5 rounded-lg text-xs"
-                            style={{
-                              backgroundColor: "var(--theme-surface)",
-                              border: "1px solid var(--theme-border)",
-                            }}
-                          />
-                          <input
-                            type="url"
-                            placeholder="Logo URL (optional)"
-                            value={newTeamLogoUrl}
-                            onChange={(e) => setNewTeamLogoUrl(e.target.value)}
-                            className="px-2.5 py-1.5 rounded-lg text-xs"
-                            style={{
-                              backgroundColor: "var(--theme-surface)",
-                              border: "1px solid var(--theme-border)",
-                            }}
-                          />
-                        </div>
+                        <input
+                          type="text"
+                          maxLength={12}
+                          placeholder="Short tag (optional, e.g. SPC)"
+                          value={newTeamShortName}
+                          onChange={(e) => setNewTeamShortName(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-xs"
+                          style={{
+                            backgroundColor: "var(--theme-surface)",
+                            border: "1px solid var(--theme-border)",
+                          }}
+                        />
+
+                        <TeamLogoUpload value={newTeamLogoUrl} onChange={setNewTeamLogoUrl} />
 
                         <div className="flex items-center justify-end gap-2">
                           <button
@@ -840,29 +818,40 @@ export default function TournamentsPage() {
                             className="p-3.5 rounded-xl space-y-3"
                             style={{
                               backgroundColor: "var(--theme-surface-muted)",
-                              border: "1px solid var(--theme-border)",
-                              borderLeftWidth: "4px",
-                              borderLeftColor: team.color,
+                              borderTop: "1px solid var(--theme-border)",
+                              borderRight: "1px solid var(--theme-border)",
+                              borderBottom: "1px solid var(--theme-border)",
+                              borderLeft: `4px solid ${team.color}`,
                             }}
                           >
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
                                 <span
-                                  className="w-3 h-3 rounded-full"
+                                  className="w-3 h-3 rounded-full shrink-0"
                                   style={{ backgroundColor: team.color }}
                                 />
-                                <h4 className="font-extrabold text-sm font-display">
+                                {team.logoUrl && (
+                                  <div className="w-5 h-5 rounded overflow-hidden shrink-0 border border-black/10 bg-white flex items-center justify-center">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={team.logoUrl}
+                                      alt={team.name}
+                                      className="w-full h-full object-contain"
+                                    />
+                                  </div>
+                                )}
+                                <h4 className="font-extrabold text-sm font-display truncate">
                                   {team.name}
                                 </h4>
                                 <span
-                                  className="text-[10px] font-mono"
+                                  className="text-[10px] font-mono shrink-0"
                                   style={{ color: "var(--theme-text-muted)" }}
                                 >
                                   ({team.members.length}/{selectedTournament.maxPlayersPerTeam ?? 18})
                                 </span>
                               </div>
 
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -878,6 +867,20 @@ export default function TournamentsPage() {
                                 >
                                   <UserPlus className="w-3 h-3" />
                                   <span>Add Player</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTeam(team)}
+                                  className="p-1.5 rounded-lg cursor-pointer"
+                                  style={{
+                                    backgroundColor: "var(--theme-surface)",
+                                    border: "1px solid var(--theme-border)",
+                                    color: "var(--theme-primary-deep)",
+                                  }}
+                                  title="Edit Team"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
                                 </button>
 
                                 <button
@@ -1240,6 +1243,15 @@ export default function TournamentsPage() {
             </div>
           </div>
         )}
+        {/* Modal: Edit Team */}
+        <EditTeamModal
+          team={editingTeam}
+          onClose={() => setEditingTeam(null)}
+          onSaved={async () => {
+            await fetchTournaments();
+            showFeedback("Perubahan tim berhasil disimpan.");
+          }}
+        />
       </div>
     </AdminShell>
   );

@@ -9,10 +9,26 @@ export const TournamentSchema = z.object({
   maxPlayersPerTeam: z.number().int().min(1).max(18).optional(),
 });
 
+// Partial update schemas MUST NOT carry .default(...), otherwise Zod fills omitted fields
+// with defaults and silently overwrites saved database values!
+export const TournamentUpdateSchema = z.object({
+  name: z.string().min(1, "Tournament name is required").max(100).optional(),
+  day: z.string().optional().nullable(),
+  stage: z.string().optional().nullable(),
+  status: z.enum(["Upcoming", "Live", "Completed"]).optional(),
+  maxPlayersPerMatch: z.number().int().min(1).max(18).optional(),
+  maxPlayersPerTeam: z.number().int().min(1).max(18).optional(),
+});
+
 export const GroupSchema = z.object({
   tournamentId: z.string().min(1),
   name: z.string().min(1, "Group name is required").max(50),
   order: z.number().int().min(1).default(1),
+});
+
+export const GroupUpdateSchema = z.object({
+  name: z.string().min(1, "Group name is required").max(50).optional(),
+  order: z.number().int().min(1).optional(),
 });
 
 export const MatchSchema = z.object({
@@ -29,6 +45,20 @@ export const MatchSchema = z.object({
   teamIds: z.array(z.string()).max(18).optional(),
 });
 
+export const MatchUpdateSchema = z.object({
+  groupId: z.string().min(1).optional(),
+  matchNumber: z.number().int().min(1).optional(),
+  title: z.string().optional().nullable(),
+  status: z.enum(["Draft", "Preparing", "Ready", "Upcoming", "Live", "Completed"]).optional(),
+  raceType: z.enum(["Sprint", "Mile", "Medium", "Long", "Dirt"]).optional(),
+  trackName: z.string().min(1, "Track name is required").optional(),
+  distance: z.number().int().min(800).max(4000).optional(),
+  surface: z.enum(["Turf", "Dirt"]).optional(),
+  weather: z.enum(["Sunny", "Cloudy", "Rainy", "Snowy"]).optional(),
+  trackCondition: z.enum(["Firm", "Good", "Yielding", "Soft", "Heavy", "Bad"]).optional(),
+  teamIds: z.array(z.string()).max(18).optional(),
+});
+
 export const TeamSchema = z.object({
   tournamentId: z.string().min(1),
   name: z.string().min(1, "Team name is required").max(50),
@@ -39,6 +69,17 @@ export const TeamSchema = z.object({
     .default("#E11D48"),
   logoUrl: z.string().optional().nullable(),
   order: z.number().int().default(0),
+});
+
+export const TeamUpdateSchema = z.object({
+  name: z.string().min(1, "Team name is required").max(50).optional(),
+  shortName: z.string().max(12).optional().nullable(),
+  color: z
+    .string()
+    .regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "Must be valid hex color")
+    .optional(),
+  logoUrl: z.string().optional().nullable(),
+  order: z.number().int().optional(),
 });
 
 export const PlayerSchema = z.object({
@@ -71,14 +112,16 @@ export const ReorderParticipantsSchema = z.object({
     .min(1),
 });
 
-export const UpdateGateSchema = z.object({
-  participantId: z.string().min(1).optional(),
-  memberUmaId: z.string().min(1).optional(),
-  gateNumber: z.number().int().min(1).max(18).optional().nullable(),
-  runningStyle: z.string().max(24).optional().nullable(),
-}).refine((d) => Boolean(d.participantId || d.memberUmaId), {
-  message: "participantId or memberUmaId is required",
-});
+export const UpdateGateSchema = z
+  .object({
+    participantId: z.string().min(1).optional(),
+    memberUmaId: z.string().min(1).optional(),
+    gateNumber: z.number().int().min(1).max(18).optional().nullable(),
+    runningStyle: z.string().max(24).optional().nullable(),
+  })
+  .refine((d) => Boolean(d.participantId || d.memberUmaId), {
+    message: "participantId or memberUmaId is required",
+  });
 
 export const AddParticipantSchema = z.object({
   matchId: z.string().min(1),
@@ -115,43 +158,42 @@ export const CustomThemeSchema = z.object({
   border: HexColorSchema.optional(),
 });
 
-export const OverlaySettingsSchema = z.object({
-  tournamentId: z.string().min(1),
+// Pure partial update schema (ZERO .default() calls so omitted fields stay undefined!)
+export const OverlaySettingsUpdateSchema = z.object({
+  tournamentId: z.string().min(1).optional(),
   currentMatchId: z.string().optional().nullable(),
-  overlayMode: z.enum(["lobby", "live", "result", "profile"]).default("lobby"),
+  overlayMode: z.enum(["lobby", "live", "result", "profile"]).optional(),
   focusedCharacterId: z.string().optional().nullable(),
   focusedPlayerId: z.string().optional().nullable(),
-  showRosterPanel: z.boolean().default(true),
-  showEventHeader: z.boolean().default(true),
-  showTournamentHeader: z.boolean().default(true),
-  showTrackInfo: z.boolean().default(true),
-  showGateNumbers: z.boolean().default(true),
-  canvasPreset: z.enum(["1080p", "720p", "vertical"]).optional().default("1080p"),
+  showRosterPanel: z.boolean().optional(),
+  showEventHeader: z.boolean().optional(),
+  showTournamentHeader: z.boolean().optional(),
+  showTrackInfo: z.boolean().optional(),
+  showGateNumbers: z.boolean().optional(),
+  canvasPreset: z.enum(["1080p", "720p", "vertical"]).optional(),
   umaVisibility: z
     .enum(["portrait_only", "name_only", "portrait_name", "portrait_name_outfit", "full"])
-    .optional()
-    .default("full"),
-  umaImageStyle: z.enum(["portrait", "square", "circle", "render"]).optional().default("portrait"),
-  displayDensity: z.enum(["compact", "balanced", "spacious"]).optional().default("balanced"),
-  showUmaName: z.boolean().optional().default(true),
-  showOutfitName: z.boolean().optional().default(true),
-  showPlayerName: z.boolean().optional().default(true),
-  showTeamName: z.boolean().optional().default(true),
-  showSkills: z.boolean().optional().default(false),
-  // Dynamic Individual / Team Display & Content-Driven Layout
-  participantDisplayMode: z.enum(["individual", "team"]).optional().default("team"),
-  enableIndividualMode: z.boolean().optional().default(true),
-  enableTeamMode: z.boolean().optional().default(true),
-  showRunningStyle: z.boolean().optional().default(true),
-  showTeamLogo: z.boolean().optional().default(true),
-  showTeamColor: z.boolean().optional().default(true),
-  showPortrait: z.boolean().optional().default(true),
-  layoutPreset: z.enum(["compact", "balanced", "comfortable"]).optional().default("balanced"),
-  autoFit: z.boolean().optional().default(true),
+    .optional(),
+  umaImageStyle: z.enum(["portrait", "square", "circle", "render"]).optional(),
+  displayDensity: z.enum(["compact", "balanced", "spacious"]).optional(),
+  showUmaName: z.boolean().optional(),
+  showOutfitName: z.boolean().optional(),
+  showPlayerName: z.boolean().optional(),
+  showTeamName: z.boolean().optional(),
+  showSkills: z.boolean().optional(),
+  participantDisplayMode: z.enum(["individual", "team"]).optional(),
+  enableIndividualMode: z.boolean().optional(),
+  enableTeamMode: z.boolean().optional(),
+  showRunningStyle: z.boolean().optional(),
+  showTeamLogo: z.boolean().optional(),
+  showTeamColor: z.boolean().optional(),
+  showPortrait: z.boolean().optional(),
+  layoutPreset: z.enum(["compact", "balanced", "comfortable"]).optional(),
+  autoFit: z.boolean().optional(),
   gridColumns: z.number().int().min(1).max(9).optional().nullable(),
-  portraitSize: z.enum(["sm", "md", "lg"]).optional().default("md"),
-  cardSpacing: z.enum(["tight", "normal", "relaxed"]).optional().default("normal"),
-  textSize: z.enum(["sm", "md", "lg"]).optional().default("md"),
+  portraitSize: z.enum(["sm", "md", "lg"]).optional(),
+  cardSpacing: z.enum(["tight", "normal", "relaxed"]).optional(),
+  textSize: z.enum(["sm", "md", "lg"]).optional(),
   overlayAlign: z
     .enum([
       "top-left",
@@ -162,14 +204,16 @@ export const OverlaySettingsSchema = z.object({
       "bottom-center",
       "bottom-right",
     ])
-    .optional()
-    .default("bottom-left"),
+    .optional(),
   maxOverlayWidth: z.number().int().min(240).max(1920).optional().nullable(),
   maxOverlayHeight: z.number().int().min(120).max(1920).optional().nullable(),
-  opaqueBackground: z.boolean().optional().default(false),
+  opaqueBackground: z.boolean().optional(),
   overlayThemePreset: z
     .enum(["fresh-green", "forest", "mint", "ocean", "sunset", "dark", "custom"])
-    .optional()
-    .default("fresh-green"),
+    .optional(),
   overlayCustomTheme: CustomThemeSchema.optional().nullable(),
+});
+
+export const OverlaySettingsSchema = OverlaySettingsUpdateSchema.extend({
+  tournamentId: z.string().min(1),
 });

@@ -105,7 +105,9 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
               maxWidth: "100%",
               padding: is720p ? "8px 14px" : "10px 18px",
               backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.94 : 0.96),
-              border: `1.5px solid ${theme.border}`,
+              borderTop: `1.5px solid ${theme.border}`,
+              borderRight: `1.5px solid ${theme.border}`,
+              borderBottom: `1.5px solid ${theme.border}`,
               borderLeft: `4px solid ${theme.primaryDeep}`,
               boxShadow: theme.isDark
                 ? "0 8px 24px rgba(0,0,0,0.45)"

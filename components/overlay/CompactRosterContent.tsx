@@ -71,7 +71,7 @@ export function CompactRosterContent({ data, theme: themeOverride }: CompactRost
         data-participant-count={participants.length}
         style={{
           display: "grid",
-          gridTemplateColumns: `repeat(${metrics.individualColumns}, minmax(${metrics.cardMinWidthPx}px, auto))`,
+          gridTemplateColumns: `repeat(${metrics.individualColumns}, ${metrics.cardWidthPx}px)`,
           gridAutoRows: "min-content",
           alignContent: "start",
           justifyContent: "start",
@@ -104,25 +104,45 @@ export function CompactRosterContent({ data, theme: themeOverride }: CompactRost
     );
   }
 
-  // Team Mode: side-by-side compact team containers that wrap naturally and never reserve empty slots
+  // Team Mode: uses CSS Grid when gridColumns is explicitly set (or all teams have 1 column),
+  // otherwise flex-wrap so mixed-width multi-column teams wrap naturally without wasting space.
+  const useTeamGrid = Boolean(data.gridColumns) || maxTeamSize <= 4;
+
   return (
     <div
       data-overlay-mode="team"
       data-participant-count={participants.length}
       data-team-count={teams.length}
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "flex-start",
-        alignContent: "flex-start",
-        justifyContent: "flex-start",
-        gap: `${metrics.teamGapPx}px`,
-        width: "fit-content",
-        height: "fit-content",
-        maxWidth: `${metrics.maxWidth}px`,
-        maxHeight: `${metrics.maxHeight}px`,
-        overflow: "hidden",
-      }}
+      style={
+        useTeamGrid
+          ? {
+              display: "grid",
+              gridTemplateColumns: `repeat(${metrics.teamGridColumns}, auto)`,
+              gridAutoRows: "min-content",
+              alignItems: "start",
+              alignContent: "start",
+              justifyContent: "start",
+              gap: `${metrics.teamGapPx}px`,
+              width: "fit-content",
+              height: "fit-content",
+              maxWidth: `${metrics.maxWidth}px`,
+              maxHeight: `${metrics.maxHeight}px`,
+              overflow: "hidden",
+            }
+          : {
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "flex-start",
+              alignContent: "flex-start",
+              justifyContent: "flex-start",
+              gap: `${metrics.teamGapPx}px`,
+              width: "fit-content",
+              height: "fit-content",
+              maxWidth: `${metrics.maxWidth}px`,
+              maxHeight: `${metrics.maxHeight}px`,
+              overflow: "hidden",
+            }
+      }
     >
       {teams.map((team) => (
         <TeamCompactGroup

@@ -1,12 +1,16 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { UmaSearchModal } from "@/components/admin/UmaSearchModal";
 import { SetupChecklist } from "@/components/admin/SetupChecklist";
 import { OverlayPreviewFrame } from "@/components/admin/OverlayPreviewFrame";
+import { useTournaments } from "@/lib/useTournaments";
+import { ErrorState, MatchesSkeleton } from "@/components/ui/Skeleton";
+import { TeamLogoUpload } from "@/components/admin/TeamLogoUpload";
+import { EditTeamModal, type EditableTeam } from "@/components/admin/EditTeamModal";
 import { RUNNING_STYLE_OPTIONS, normalizeRunningStyle } from "@/lib/overlayLayout";
 import {
   Radio,
@@ -84,6 +88,8 @@ interface TeamMember {
 interface Team {
   id: string;
   name: string;
+  shortName?: string | null;
+  logoUrl?: string | null;
   color: string;
   order: number;
   members: TeamMember[];
@@ -173,11 +179,15 @@ interface Tournament {
 type MatchTabId = "overview" | "sectionA" | "sectionB" | "sectionC" | "results" | "overlay";
 
 export default function MatchesPage() {
-  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const {
+    tournaments,
+    loaded,
+    error: loadError,
+    refresh: fetchTournaments,
+  } = useTournaments<Tournament>();
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("");
   const [selectedGroupId, setSelectedGroupId] = useState<string>("");
   const [selectedMatchId, setSelectedMatchId] = useState<string>("");
-  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<MatchTabId>("overview");
 
   // Publishing & Quick Preview
@@ -230,11 +240,13 @@ export default function MatchesPage() {
   const [newPlayerName, setNewPlayerName] = useState("");
   const [savingPlayer, setSavingPlayer] = useState(false);
 
-  // Add Team Inline
+  // Add / Edit Team Inline
   const [isAddingTeam, setIsAddingTeam] = useState(false);
   const [newTeamName, setNewTeamName] = useState("");
   const [newTeamColor, setNewTeamColor] = useState("#246B4B");
+  const [newTeamLogoUrl, setNewTeamLogoUrl] = useState<string | null>(null);
   const [savingTeam, setSavingTeam] = useState(false);
+  const [editingTeam, setEditingTeam] = useState<EditableTeam | null>(null);
 
   // New Match modal
   const [newMatchModalOpen, setNewMatchModalOpen] = useState(false);
@@ -271,47 +283,17 @@ export default function MatchesPage() {
     if (gid) queueMicrotask(() => setSelectedGroupId(gid));
   }, []);
 
-  const fetchTournaments = useCallback(async () => {
-    try {
-      const res = await fetch("/api/tournaments", { cache: "no-store" });
-      const json = await res.json();
-      if (json.success && json.data.length > 0) {
-        setTournaments(json.data);
-        if (!selectedTournamentId) {
-          const defaultTourney =
-            json.data.find((t: Tournament) => t.status === "Live") || json.data[0];
-          setSelectedTournamentId(defaultTourney.id);
-          if (defaultTourney.groups?.length > 0) {
-            const firstGroup = defaultTourney.groups[0];
-            setSelectedGroupId(firstGroup.id);
-            if (firstGroup.matches?.length > 0) {
-              const currentMatchId =
-                defaultTourney.overlaySettings?.currentMatchId ||
-                firstGroup.matches[0].id;
-              setSelectedMatchId(currentMatchId);
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.error("Failed to load tournaments:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedTournamentId]);
-
-  useEffect(() => {
-    queueMicrotask(() => {
-      void fetchTournaments();
-    });
-  }, [fetchTournaments]);
-
   const tournament =
-    tournaments.find((t) => t.id === selectedTournamentId) || tournaments[0];
+    tournaments.find((t) => t.id === selectedTournamentId) ||
+    tournaments.find((t) => t.status === "Live") ||
+    tournaments[0];
   const groups = tournament?.groups ?? [];
   const group = groups.find((g) => g.id === selectedGroupId) || groups[0];
   const matches = group?.matches ?? [];
-  const match = matches.find((m) => m.id === selectedMatchId) || matches[0];
+  const match =
+    matches.find((m) => m.id === selectedMatchId) ||
+    matches.find((m) => m.id === tournament?.overlaySettings?.currentMatchId) ||
+    matches[0];
   const overlay = tournament?.overlaySettings;
 
   const allTournamentMatches: Array<Match & { groupName: string }> = groups.flatMap((g) =>
@@ -638,10 +620,12 @@ export default function MatchesPage() {
           tournamentId: tournament.id,
           name: newTeamName.trim(),
           color: newTeamColor,
+          logoUrl: newTeamLogoUrl || null,
           order: (tournament.teams?.length || 0) + 1,
         }),
       });
       setNewTeamName("");
+      setNewTeamLogoUrl(null);
       setIsAddingTeam(false);
       await fetchTournaments();
     } catch (err) {
@@ -698,15 +682,51 @@ export default function MatchesPage() {
     });
   });
 
-  if (loading) {
+  if (!loaded) {
     return (
-      <div
-        className="min-h-screen flex items-center justify-center gap-3 font-display"
-        style={{ backgroundColor: "var(--theme-bg)", color: "var(--theme-text-muted)" }}
-      >
-        <Loader2 className="w-6 h-6 animate-spin" style={{ color: "var(--theme-primary-deep)" }} />
-        <span>Loading Match Operations...</span>
-      </div>
+      <AdminShell loading>
+        <div className="max-w-7xl mx-auto">
+          <MatchesSkeleton />
+        </div>
+      </AdminShell>
+    );
+  }
+
+  if (loadError && !tournament) {
+    return (
+      <AdminShell>
+        <div className="max-w-7xl mx-auto">
+          <ErrorState message={loadError} onRetry={() => void fetchTournaments()} />
+        </div>
+      </AdminShell>
+    );
+  }
+
+  if (!tournament) {
+    return (
+      <AdminShell>
+        <div
+          className="max-w-7xl mx-auto rounded-2xl p-10 text-center space-y-3"
+          style={{
+            backgroundColor: "var(--theme-surface)",
+            border: "1.5px dashed var(--theme-border)",
+          }}
+        >
+          <p className="text-sm font-bold">
+            Belum ada turnamen. Buat turnamen pertama untuk mulai mengatur pertandingan.
+          </p>
+          <Link
+            href="/admin/tournaments"
+            className="inline-flex px-4 py-2 rounded-lg text-xs font-extrabold"
+            style={{
+              backgroundColor: "var(--theme-primary-deep)",
+              color: "var(--theme-primary-fg)",
+            }}
+          >
+            Create Tournament
+          </Link>
+        </div>
+      </AdminShell>
     );
   }
 
@@ -752,7 +772,7 @@ export default function MatchesPage() {
                 Tournament:
               </span>
               <select
-                value={selectedTournamentId}
+                value={tournament.id}
                 onChange={(e) => {
                   setSelectedTournamentId(e.target.value);
                   const newT = tournaments.find((t) => t.id === e.target.value);
@@ -787,7 +807,7 @@ export default function MatchesPage() {
                   Group:
                 </span>
                 <select
-                  value={selectedGroupId}
+                  value={group?.id ?? ""}
                   onChange={(e) => {
                     setSelectedGroupId(e.target.value);
                     const newG = groups.find((g) => g.id === e.target.value);
@@ -820,7 +840,7 @@ export default function MatchesPage() {
                   Match:
                 </span>
                 <select
-                  value={selectedMatchId}
+                  value={match?.id ?? ""}
                   onChange={(e) => setSelectedMatchId(e.target.value)}
                   className="font-mono text-xs font-bold rounded-lg px-3 py-1.5 focus:outline-none"
                   style={{
@@ -1169,8 +1189,10 @@ export default function MatchesPage() {
                           className="p-3.5 rounded-xl space-y-2.5"
                           style={{
                             backgroundColor: "var(--theme-surface-muted)",
-                            border: "1px solid var(--theme-border)",
                             borderTop: `3px solid ${team.color || "#246B4B"}`,
+                            borderRight: "1px solid var(--theme-border)",
+                            borderBottom: "1px solid var(--theme-border)",
+                            borderLeft: "1px solid var(--theme-border)",
                           }}
                         >
                           <div
@@ -1769,60 +1791,63 @@ export default function MatchesPage() {
             {isAddingTeam && (
               <form
                 onSubmit={handleAddTeam}
-                className="p-4 rounded-xl flex flex-wrap items-center gap-3"
+                className="p-4 rounded-xl space-y-3"
                 style={{
                   backgroundColor: "var(--theme-secondary)",
                   border: "1px solid var(--theme-primary)",
                 }}
               >
-                <span className="text-xs font-black uppercase tracking-wider font-display">
-                  Create Team:
-                </span>
-                <input
-                  type="text"
-                  value={newTeamName}
-                  onChange={(e) => setNewTeamName(e.target.value)}
-                  placeholder="Team Name (e.g. Team Spica)"
-                  className="px-3 py-1.5 rounded-lg text-xs focus:outline-none"
-                  style={{
-                    backgroundColor: "var(--theme-surface)",
-                    border: "1px solid var(--theme-border)",
-                  }}
-                  required
-                />
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold">Color:</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-xs font-black uppercase tracking-wider font-display">
+                    Create Team:
+                  </span>
                   <input
-                    type="color"
-                    value={newTeamColor}
-                    onChange={(e) => setNewTeamColor(e.target.value)}
-                    className="w-7 h-7 rounded border cursor-pointer bg-transparent"
-                  />
-                </div>
-                <div className="flex items-center gap-2 ml-auto">
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingTeam(false)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                    type="text"
+                    value={newTeamName}
+                    onChange={(e) => setNewTeamName(e.target.value)}
+                    placeholder="Team Name (e.g. Team Spica)"
+                    className="px-3 py-1.5 rounded-lg text-xs focus:outline-none"
                     style={{
                       backgroundColor: "var(--theme-surface)",
                       border: "1px solid var(--theme-border)",
                     }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingTeam}
-                    className="px-4 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer"
-                    style={{
-                      backgroundColor: "var(--theme-primary-deep)",
-                      color: "var(--theme-primary-fg)",
-                    }}
-                  >
-                    {savingTeam ? "Creating..." : "Save Team"}
-                  </button>
+                    required
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-semibold">Color:</span>
+                    <input
+                      type="color"
+                      value={newTeamColor}
+                      onChange={(e) => setNewTeamColor(e.target.value)}
+                      className="w-7 h-7 rounded border cursor-pointer bg-transparent"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingTeam(false)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                      style={{
+                        backgroundColor: "var(--theme-surface)",
+                        border: "1px solid var(--theme-border)",
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingTeam}
+                      className="px-4 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer"
+                      style={{
+                        backgroundColor: "var(--theme-primary-deep)",
+                        color: "var(--theme-primary-fg)",
+                      }}
+                    >
+                      {savingTeam ? "Creating..." : "Save Team"}
+                    </button>
+                  </div>
                 </div>
+                <TeamLogoUpload value={newTeamLogoUrl} onChange={setNewTeamLogoUrl} />
               </form>
             )}
 
@@ -1860,8 +1885,10 @@ export default function MatchesPage() {
                       className="rounded-xl overflow-hidden flex flex-col"
                       style={{
                         backgroundColor: "var(--theme-surface)",
-                        border: "1px solid var(--theme-border)",
                         borderTop: `4px solid ${team.color || "#246B4B"}`,
+                        borderRight: "1px solid var(--theme-border)",
+                        borderBottom: "1px solid var(--theme-border)",
+                        borderLeft: "1px solid var(--theme-border)",
                       }}
                     >
                       <div
@@ -1876,16 +1903,39 @@ export default function MatchesPage() {
                             className="w-3 h-3 rounded-full shrink-0"
                             style={{ backgroundColor: team.color || "#246B4B" }}
                           />
+                          {team.logoUrl && (
+                            <div className="w-5 h-5 rounded overflow-hidden shrink-0 border border-black/10 bg-white flex items-center justify-center">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={team.logoUrl}
+                                alt={team.name}
+                                className="w-full h-full object-contain"
+                              />
+                            </div>
+                          )}
                           <h3 className="text-sm font-black font-display truncate">{team.name}</h3>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <span
                             className="text-[10px] font-mono font-bold uppercase"
                             style={{ color: "var(--theme-text-muted)" }}
                           >
                             {members.length}P
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingTeam(team)}
+                            className="p-1 rounded-lg cursor-pointer"
+                            style={{
+                              backgroundColor: "var(--theme-surface)",
+                              border: "1px solid var(--theme-border)",
+                              color: "var(--theme-primary-deep)",
+                            }}
+                            title="Edit Team"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => setAddingPlayerTeamId(team.id)}
@@ -2175,15 +2225,22 @@ export default function MatchesPage() {
                                             Gate (1–18):
                                           </span>
                                           <input
+                                            key={`gate-${uma.id}-${uma.gateNumber ?? "empty"}`}
                                             type="number"
                                             min={1}
                                             max={18}
                                             defaultValue={uma.gateNumber ?? ""}
                                             onBlur={(e) => {
-                                              const val = e.target.value
-                                                ? Number(e.target.value)
-                                                : null;
-                                              void handleUpdateGate(uma.participantId ?? "", val);
+                                              const raw = e.target.value.trim();
+                                              const val = raw ? Number(raw) : null;
+                                              if (val !== null && (Number.isNaN(val) || val < 1 || val > 18)) {
+                                                alert("Gate number must be between 1 and 18.");
+                                                e.target.value = uma.gateNumber ? String(uma.gateNumber) : "";
+                                                return;
+                                              }
+                                              if (val !== (uma.gateNumber ?? null)) {
+                                                void handleUpdateGate(uma.participantId ?? "", val);
+                                              }
                                             }}
                                             className="w-10 text-right font-mono text-xs font-extrabold bg-transparent focus:outline-none"
                                             style={{ color: "var(--theme-primary-deep)" }}
@@ -2831,7 +2888,17 @@ export default function MatchesPage() {
             currentUmaName={searchContext.currentUmaName}
           />
         )}
+        {/* Edit Team Modal */}
+        <EditTeamModal
+          team={editingTeam}
+          onClose={() => setEditingTeam(null)}
+          onSaved={async () => {
+            await fetchTournaments();
+            flashNotice("Perubahan tim berhasil disimpan.");
+          }}
+        />
       </div>
     </AdminShell>
   );
 }
+

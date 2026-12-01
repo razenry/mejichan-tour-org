@@ -56,7 +56,9 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
                 width: "fit-content",
                 padding: is720p ? "6px 12px" : "8px 16px",
                 backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.94 : 0.96),
-                border: `1.5px solid ${theme.border}`,
+                borderTop: `1.5px solid ${theme.border}`,
+                borderRight: `1.5px solid ${theme.border}`,
+                borderBottom: `1.5px solid ${theme.border}`,
                 borderLeft: `4px solid ${theme.primaryDeep}`,
                 boxShadow: theme.isDark
                   ? "0 6px 18px rgba(0,0,0,0.45)"
@@ -164,15 +166,12 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
         </div>
       )}
 
-      {/* Middle transparent space for live Uma Musume gameplay */}
-      <div className="flex-1 min-h-0" />
-
-      {/* Content-driven compact roster panel (occupies ONLY the width/height of actual participants) */}
-      {showRoster && effectiveMode && participants.length > 0 && (
-        <div className={`w-full flex ${align.justify} ${align.items}`}>
+      {/* Content-driven compact roster panel aligned anywhere in the viewport via overlayAlign */}
+      <div className={`flex-1 min-h-0 w-full flex ${align.justify} ${align.items} pt-3`}>
+        {showRoster && effectiveMode && participants.length > 0 && (
           <CompactRosterContent data={data} theme={theme} />
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

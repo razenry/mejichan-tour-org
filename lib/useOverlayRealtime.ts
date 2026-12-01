@@ -247,20 +247,28 @@ export interface OverlayData {
 export function useOverlayRealtime(tournamentId: string) {
   const [data, setData] = useState<OverlayData | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<"connected" | "connecting" | "error">("connecting");
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const lastText = useRef("");
+  const inflight = useRef(false);
+  const connectedRef = useRef(false);
 
   const fetchOverlay = useCallback(async () => {
-    if (!tournamentId) return;
+    if (!tournamentId || inflight.current) return;
+    inflight.current = true;
     try {
       const res = await fetch(`/api/overlay/${tournamentId}`, { cache: "no-store" });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success) {
-          setData(json.data);
-        }
+      if (!res.ok) return;
+      const text = await res.text();
+      // Skip JSON.parse + re-render when nothing changed (big payload, frequent polls)
+      if (text === lastText.current) return;
+      const json = JSON.parse(text);
+      if (json.success) {
+        lastText.current = text;
+        setData(json.data);
       }
     } catch (err) {
       console.error("Failed to fetch overlay data:", err);
+    } finally {
+      inflight.current = false;
     }
   }, [tournamentId]);
 
@@ -268,27 +276,34 @@ export function useOverlayRealtime(tournamentId: string) {
     if (!tournamentId) return;
 
     let isMounted = true;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const scheduleFetch = () => {
+      // Coalesce bursts of SSE events into a single request
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        if (isMounted) void fetchOverlay();
+      }, 120);
+    };
 
-    if (isMounted) {
-      queueMicrotask(() => {
-        void fetchOverlay();
-      });
-    }
+    queueMicrotask(() => {
+      void fetchOverlay();
+    });
 
     let sse: EventSource | null = null;
     try {
       sse = new EventSource(`/api/realtime?tournamentId=${tournamentId}`);
-      eventSourceRef.current = sse;
 
       sse.onopen = () => {
+        connectedRef.current = true;
         setConnectionStatus("connected");
+        scheduleFetch(); // resync anything missed while disconnected
       };
 
       sse.onmessage = (e) => {
         try {
           const event = JSON.parse(e.data);
           if (event && event.type !== "connected" && isMounted) {
-            void fetchOverlay();
+            scheduleFetch();
           }
         } catch {
           // Heartbeat or ping
@@ -296,28 +311,31 @@ export function useOverlayRealtime(tournamentId: string) {
       };
 
       sse.onerror = () => {
-        if (isMounted) {
-          setConnectionStatus("error");
-        }
+        connectedRef.current = false;
+        if (isMounted) setConnectionStatus("error");
       };
     } catch {
       if (isMounted) {
-        queueMicrotask(() => {
-          setConnectionStatus("error");
-        });
+        queueMicrotask(() => setConnectionStatus("error"));
       }
     }
 
-    const interval = setInterval(() => {
-      void fetchOverlay();
-    }, 3000);
+    // Safety net only: fast while SSE is down, very slow while SSE is healthy.
+    let ticks = 0;
+    const safety = setInterval(() => {
+      ticks += 1;
+      const every = connectedRef.current ? 30 : 4;
+      if (ticks >= every) {
+        ticks = 0;
+        void fetchOverlay();
+      }
+    }, 1000);
 
     return () => {
       isMounted = false;
-      if (sse) {
-        sse.close();
-      }
-      clearInterval(interval);
+      if (debounce) clearTimeout(debounce);
+      if (sse) sse.close();
+      clearInterval(safety);
     };
   }, [tournamentId, fetchOverlay]);
 

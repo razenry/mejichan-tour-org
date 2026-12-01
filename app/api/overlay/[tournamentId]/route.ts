@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { OverlaySettingsSchema } from "@/lib/validations";
+import { OverlaySettingsUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+
+export const dynamic = "force-dynamic";
 
 const overlayInclude = {
   tournament: {
@@ -93,23 +95,17 @@ export async function GET(
       });
     }
 
-    let focusedCharacter = null;
-    let focusedPlayer = null;
-    if (overlaySettings.focusedCharacterId) {
-      focusedCharacter = await prisma.umaCharacter.findUnique({
-        where: { id: overlaySettings.focusedCharacterId },
-      });
-    }
-    if (overlaySettings.focusedPlayerId) {
-      focusedPlayer = await prisma.player.findUnique({
-        where: { id: overlaySettings.focusedPlayerId },
-        include: {
-          teamMembers: {
-            include: { team: true },
-          },
-        },
-      });
-    }
+    const [focusedCharacter, focusedPlayer] = await Promise.all([
+      overlaySettings.focusedCharacterId
+        ? prisma.umaCharacter.findUnique({ where: { id: overlaySettings.focusedCharacterId } })
+        : Promise.resolve(null),
+      overlaySettings.focusedPlayerId
+        ? prisma.player.findUnique({
+            where: { id: overlaySettings.focusedPlayerId },
+            include: { teamMembers: { include: { team: true } } },
+          })
+        : Promise.resolve(null),
+    ]);
 
     return NextResponse.json({
       success: true,
@@ -132,7 +128,7 @@ export async function POST(
   try {
     const { tournamentId } = await params;
     const body = await req.json();
-    const validated = OverlaySettingsSchema.partial().parse(body);
+    const validated = OverlaySettingsUpdateSchema.parse(body);
 
     // If currentMatchId changed, ensure matchTeams are linked to tournament teams
     if (validated.currentMatchId) {

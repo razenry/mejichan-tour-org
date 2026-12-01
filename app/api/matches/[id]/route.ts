@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { MatchSchema } from "@/lib/validations";
+import { MatchUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
 
 export async function PUT(
@@ -10,7 +10,7 @@ export async function PUT(
   try {
     const { id } = await params;
     const body = await req.json();
-    const validated = MatchSchema.partial().parse(body);
+    const validated = MatchUpdateSchema.parse(body);
     const { teamIds, ...matchData } = validated;
 
     const match = await prisma.match.findUnique({

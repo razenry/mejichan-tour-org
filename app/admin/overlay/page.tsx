@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { OverlayPreviewFrame } from "@/components/admin/OverlayPreviewFrame";
+import { useTournaments } from "@/lib/useTournaments";
+import { ErrorState, OverlaySettingsSkeleton } from "@/components/ui/Skeleton";
 import {
   DEFAULT_OVERLAY_LAYOUT_RESET,
   type LayoutPreset,
@@ -108,7 +110,12 @@ interface Tournament {
 }
 
 export default function OverlayControlPage() {
-  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const {
+    tournaments,
+    loaded,
+    error: loadError,
+    refresh: fetchTournaments,
+  } = useTournaments<Tournament>();
   const [selectedTournamentId, setSelectedTournamentId] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<string>("auto");
@@ -121,50 +128,21 @@ export default function OverlayControlPage() {
     useState<CustomThemeColors>(DEFAULT_CUSTOM_COLORS);
   const [previewNonce, setPreviewNonce] = useState(0);
 
-  const selectedTournamentIdRef = useRef(selectedTournamentId);
-
-  useEffect(() => {
-    selectedTournamentIdRef.current = selectedTournamentId;
-  }, [selectedTournamentId]);
-
-  const fetchTournaments = useCallback(async () => {
-    try {
-      const res = await fetch("/api/tournaments", { cache: "no-store" });
-      const json = await res.json();
-      if (json.success && json.data.length > 0) {
-        setTournaments(json.data);
-        if (!selectedTournamentIdRef.current) {
-          const active =
-            json.data.find((t: Tournament) => t.status === "Live") || json.data[0];
-          setSelectedTournamentId(active.id);
-        }
-      }
-    } catch (err) {
-      console.error("Error fetching tournaments:", err);
-    }
-  }, []);
-
-  useEffect(() => {
-    queueMicrotask(() => {
-      void fetchTournaments();
-    });
-  }, [fetchTournaments]);
-
   const tournament =
-    tournaments.find((t) => t.id === selectedTournamentId) || tournaments[0];
+    tournaments.find((t) => t.id === selectedTournamentId) ||
+    tournaments.find((t) => t.status === "Live") ||
+    tournaments[0];
   const overlay = tournament?.overlaySettings;
   const currentGroup = tournament?.groups[0];
   const currentMatch = overlay?.currentMatch;
 
   useEffect(() => {
-    if (overlay?.overlayCustomTheme) {
-      queueMicrotask(() => {
-        setCustomOverlayDraft({
-          ...DEFAULT_CUSTOM_COLORS,
-          ...overlay.overlayCustomTheme,
-        });
+    queueMicrotask(() => {
+      setCustomOverlayDraft({
+        ...DEFAULT_CUSTOM_COLORS,
+        ...(overlay?.overlayCustomTheme || {}),
       });
-    }
+    });
   }, [overlay?.overlayCustomTheme]);
 
   const patchOverlay = async (payload: Record<string, unknown>, message?: string) => {
@@ -276,6 +254,7 @@ export default function OverlayControlPage() {
       currentGroup={currentGroup}
       currentMatch={currentMatch}
       overlayMode={overlay?.overlayMode}
+      loading={!loaded}
     >
       <div className="space-y-6 max-w-7xl mx-auto">
         {/* Top Title Bar */}
@@ -320,7 +299,7 @@ export default function OverlayControlPage() {
 
             {tournaments.length > 1 && (
               <select
-                value={selectedTournamentId}
+                value={tournament?.id ?? ""}
                 onChange={(e) => setSelectedTournamentId(e.target.value)}
                 className="px-3 py-1.5 rounded-lg text-xs font-bold focus:outline-none"
                 style={{
@@ -339,7 +318,11 @@ export default function OverlayControlPage() {
           </div>
         </div>
 
-        {!tournament ? (
+        {!loaded ? (
+          <OverlaySettingsSkeleton />
+        ) : loadError && !tournament ? (
+          <ErrorState message={loadError} onRetry={() => void fetchTournaments()} />
+        ) : !tournament ? (
           <div
             className="p-10 rounded-xl text-center space-y-3"
             style={{
@@ -955,17 +938,20 @@ export default function OverlayControlPage() {
                           Max Width (px)
                         </label>
                         <input
+                          key={`maxw-${overlay?.maxOverlayWidth ?? "auto"}`}
                           type="number"
                           min={240}
                           max={1920}
                           step={20}
                           placeholder="Auto"
                           defaultValue={overlay?.maxOverlayWidth ?? ""}
-                          onBlur={(e) =>
-                            patchOverlay({
-                              maxOverlayWidth: e.target.value ? Number(e.target.value) : null,
-                            })
-                          }
+                          onBlur={(e) => {
+                            const raw = e.target.value.trim();
+                            const num = raw ? Math.max(240, Math.min(1920, Number(raw))) : null;
+                            if (num !== (overlay?.maxOverlayWidth ?? null)) {
+                              void patchOverlay({ maxOverlayWidth: num });
+                            }
+                          }}
                           className="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold"
                           style={{
                             backgroundColor: "var(--theme-surface-muted)",
@@ -982,17 +968,20 @@ export default function OverlayControlPage() {
                           Max Height (px)
                         </label>
                         <input
+                          key={`maxh-${overlay?.maxOverlayHeight ?? "auto"}`}
                           type="number"
                           min={120}
                           max={1920}
                           step={20}
                           placeholder="Auto"
                           defaultValue={overlay?.maxOverlayHeight ?? ""}
-                          onBlur={(e) =>
-                            patchOverlay({
-                              maxOverlayHeight: e.target.value ? Number(e.target.value) : null,
-                            })
-                          }
+                          onBlur={(e) => {
+                            const raw = e.target.value.trim();
+                            const num = raw ? Math.max(120, Math.min(1920, Number(raw))) : null;
+                            if (num !== (overlay?.maxOverlayHeight ?? null)) {
+                              void patchOverlay({ maxOverlayHeight: num });
+                            }
+                          }}
                           className="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold"
                           style={{
                             backgroundColor: "var(--theme-surface-muted)",
