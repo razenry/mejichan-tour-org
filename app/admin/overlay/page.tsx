@@ -41,7 +41,7 @@ import {
 } from "lucide-react";
 
 interface OverlaySettingsDTO {
-  overlayMode: "lobby" | "live" | "result" | "profile";
+  overlayMode: "lobby" | "live" | "result" | "profile" | "spotlight";
   showRosterPanel: boolean;
   showEventHeader: boolean;
   showTournamentHeader: boolean;
@@ -74,6 +74,11 @@ interface OverlaySettingsDTO {
   opaqueBackground?: boolean;
   overlayThemePreset?: ThemePresetId;
   overlayCustomTheme?: Partial<CustomThemeColors> | null;
+  animationsEnabled?: boolean;
+  transitionStyle?: "fade" | "fade-slide" | "scale" | "reveal" | "blur";
+  transitionDurationMs?: number;
+  animationIntensity?: "subtle" | "normal" | "expressive";
+  reducedMotion?: boolean;
   currentMatchId: string | null;
   focusedCharacterId: string | null;
   currentMatch: {
@@ -547,12 +552,13 @@ export default function OverlayControlPage() {
                   >
                     Broadcast Scene (Auto-Switch Overlay)
                   </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     {[
                       { id: "lobby", title: "Lobby", desc: "Pre-race lineup" },
+                      { id: "spotlight", title: "Spotlight", desc: "Multi-Uma showcase" },
                       { id: "live", title: "Live Race", desc: "Transparent HUD" },
                       { id: "result", title: "Results", desc: "Rankings & points" },
-                      { id: "profile", title: "Spotlight", desc: "Character card" },
+                      { id: "profile", title: "Profile", desc: "Single bio card" },
                     ].map((m) => {
                       const isActive = overlay?.overlayMode === m.id;
                       return (
@@ -1238,6 +1244,144 @@ export default function OverlayControlPage() {
                   })}
                 </div>
               </section>
+
+              {/* ======================================================= */}
+              {/* SECTION E2: BROADCAST ANIMATIONS & TRANSITIONS */}
+              {/* ======================================================= */}
+              <section
+                className="p-5 rounded-xl space-y-4"
+                style={{
+                  backgroundColor: "var(--theme-surface)",
+                  border: "1px solid var(--theme-border)",
+                }}
+              >
+                <div
+                  className="flex items-center justify-between pb-3"
+                  style={{ borderBottom: "1px solid var(--theme-border)" }}
+                >
+                  <div className="flex items-center gap-2">
+                    <Sliders className="w-4 h-4" style={{ color: "var(--theme-primary-deep)" }} />
+                    <h2 className="text-xs font-black uppercase tracking-wider font-display">
+                      Broadcast Transitions &amp; Animations
+                    </h2>
+                  </div>
+                  <span className="text-[11px]" style={{ color: "var(--theme-text-muted)" }}>
+                    Race-start roster always stays stable
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl cursor-pointer text-xs font-bold"
+                    style={{
+                      backgroundColor: (overlay?.animationsEnabled ?? true)
+                        ? "var(--theme-secondary)"
+                        : "var(--theme-surface-muted)",
+                      border: "1px solid var(--theme-border)",
+                    }}
+                  >
+                    <span>Enable Overlay Animations</span>
+                    <input
+                      type="checkbox"
+                      checked={overlay?.animationsEnabled ?? true}
+                      onChange={(e) => patchOverlay({ animationsEnabled: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#246B4B]"
+                    />
+                  </label>
+
+                  <label
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl cursor-pointer text-xs font-bold"
+                    style={{
+                      backgroundColor: (overlay?.reducedMotion ?? false)
+                        ? "var(--theme-secondary)"
+                        : "var(--theme-surface-muted)",
+                      border: "1px solid var(--theme-border)",
+                    }}
+                  >
+                    <span>Reduced Motion Mode</span>
+                    <input
+                      type="checkbox"
+                      checked={overlay?.reducedMotion ?? false}
+                      onChange={(e) => patchOverlay({ reducedMotion: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#246B4B]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label
+                      className="text-[10px] font-bold uppercase block mb-1"
+                      style={{ color: "var(--theme-text-muted)" }}
+                    >
+                      Transition Style
+                    </label>
+                    <select
+                      value={overlay?.transitionStyle || "fade-slide"}
+                      onChange={(e) => patchOverlay({ transitionStyle: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs font-bold"
+                      style={{
+                        backgroundColor: "var(--theme-surface-muted)",
+                        border: "1px solid var(--theme-border)",
+                      }}
+                    >
+                      <option value="fade-slide">Fade + Slide (Default)</option>
+                      <option value="fade">Smooth Fade</option>
+                      <option value="scale">Subtle Scale</option>
+                      <option value="reveal">Horizontal Reveal</option>
+                      <option value="blur">Blur-to-Clear</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      className="text-[10px] font-bold uppercase block mb-1"
+                      style={{ color: "var(--theme-text-muted)" }}
+                    >
+                      Intensity
+                    </label>
+                    <select
+                      value={overlay?.animationIntensity || "normal"}
+                      onChange={(e) => patchOverlay({ animationIntensity: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs font-bold"
+                      style={{
+                        backgroundColor: "var(--theme-surface-muted)",
+                        border: "1px solid var(--theme-border)",
+                      }}
+                    >
+                      <option value="subtle">Subtle</option>
+                      <option value="normal">Normal</option>
+                      <option value="expressive">Expressive</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      className="text-[10px] font-bold uppercase block mb-1"
+                      style={{ color: "var(--theme-text-muted)" }}
+                    >
+                      Duration (ms)
+                    </label>
+                    <input
+                      key={`dur-${overlay?.transitionDurationMs ?? 450}`}
+                      type="number"
+                      min={150}
+                      max={1200}
+                      step={50}
+                      defaultValue={overlay?.transitionDurationMs ?? 450}
+                      onBlur={(e) => {
+                        const val = Math.max(150, Math.min(1200, Number(e.target.value) || 450));
+                        void patchOverlay({ transitionDurationMs: val });
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold"
+                      style={{
+                        backgroundColor: "var(--theme-surface-muted)",
+                        border: "1px solid var(--theme-border)",
+                      }}
+                    />
+                  </div>
+                </div>
+              </section>
             </div>
 
             {/* RIGHT COLUMN: SECTION F — LIVE PREVIEW & PUBLISHING */}
@@ -1274,7 +1418,7 @@ export default function OverlayControlPage() {
 
                 {/* Preview Scene Tabs */}
                 <div className="flex items-center gap-1 flex-wrap">
-                  {["auto", "lobby", "live", "result", "profile", "roster"].map((m) => (
+                  {["auto", "lobby", "spotlight", "live", "result", "profile", "roster"].map((m) => (
                     <button
                       key={m}
                       type="button"
@@ -1374,6 +1518,7 @@ export default function OverlayControlPage() {
                     <div className="pt-2.5 space-y-2">
                       {[
                         { key: "auto", title: "Auto-Switch Dynamic", path: `/overlay/${tournament.id}` },
+                        { key: "spotlight", title: "Scene: Uma Spotlight", path: `/overlay/${tournament.id}/spotlight` },
                         { key: "roster", title: "Modular: Compact Roster", path: `/overlay/${tournament.id}/roster` },
                         { key: "header", title: "Modular: Header Banner", path: `/overlay/${tournament.id}/header` },
                         { key: "track", title: "Modular: Track Details", path: `/overlay/${tournament.id}/track` },

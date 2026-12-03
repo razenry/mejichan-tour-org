@@ -84,6 +84,12 @@ export function AdminShell({
       active: pathname.startsWith("/admin/matches"),
     },
     {
+      label: "Uma Spotlight",
+      href: "/admin/spotlight",
+      icon: Sparkles,
+      active: pathname.startsWith("/admin/spotlight"),
+    },
+    {
       label: "Overlay Control",
       href: "/admin/overlay",
       icon: Radio,

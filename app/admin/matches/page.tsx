@@ -163,7 +163,7 @@ interface Tournament {
   teams: Team[];
   overlaySettings: {
     id: string;
-    overlayMode: "lobby" | "live" | "result" | "profile";
+    overlayMode: "lobby" | "live" | "result" | "profile" | "spotlight";
     participantDisplayMode?: "individual" | "team";
     canvasPreset?: "1080p" | "720p" | "vertical";
     showRosterPanel: boolean;
@@ -2467,12 +2467,13 @@ export default function MatchesPage() {
                 </Link>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {[
                   { id: "lobby", label: "Lobby Mode", desc: "Pre-race compact lineup" },
+                  { id: "spotlight", label: "Uma Spotlight", desc: "Multi-Uma showcase" },
                   { id: "live", label: "Live Race", desc: "Transparent race HUD" },
                   { id: "result", label: "Result Mode", desc: "Rankings & scores" },
-                  { id: "profile", label: "Spotlight", desc: "Single Uma profile" },
+                  { id: "profile", label: "Profile Card", desc: "Single character bio" },
                 ].map((m) => {
                   const isActive = overlay?.overlayMode === m.id;
                   return (
