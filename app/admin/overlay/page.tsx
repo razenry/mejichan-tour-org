@@ -21,6 +21,15 @@ import {
   type ThemePresetId,
 } from "@/lib/themes";
 import {
+  ANIMATION_PRESETS,
+  normalizePerOverlayAnimations,
+  type AnimationIntensity,
+  type AnimationPreset,
+  type OverlayAnimationKey,
+  type PerOverlayAnimationsMap,
+  type TransitionStyle,
+} from "@/lib/animations";
+import {
   Radio,
   Copy,
   Check,
@@ -75,10 +84,13 @@ interface OverlaySettingsDTO {
   overlayThemePreset?: ThemePresetId;
   overlayCustomTheme?: Partial<CustomThemeColors> | null;
   animationsEnabled?: boolean;
-  transitionStyle?: "fade" | "fade-slide" | "scale" | "reveal" | "blur";
+  idleAnimationsEnabled?: boolean;
+  animationPreset?: AnimationPreset;
+  transitionStyle?: TransitionStyle;
   transitionDurationMs?: number;
-  animationIntensity?: "subtle" | "normal" | "expressive";
+  animationIntensity?: AnimationIntensity;
   reducedMotion?: boolean;
+  perOverlayAnimations?: PerOverlayAnimationsMap | null;
   currentMatchId: string | null;
   focusedCharacterId: string | null;
   currentMatch: {
@@ -1270,7 +1282,67 @@ export default function OverlayControlPage() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* A. Animation Presets (Minimal / Balanced / Dynamic) */}
+                <div className="space-y-2">
+                  <span
+                    className="text-[10px] font-bold uppercase tracking-wider block"
+                    style={{ color: "var(--theme-text-muted)" }}
+                  >
+                    Animation Presets
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {(["minimal", "balanced", "dynamic"] as const).map((presetKey) => {
+                      const preset = ANIMATION_PRESETS[presetKey];
+                      const active = (overlay?.animationPreset || "balanced") === presetKey;
+                      return (
+                        <button
+                          key={presetKey}
+                          type="button"
+                          onClick={() =>
+                            patchOverlay({
+                              animationPreset: preset.id,
+                              animationsEnabled: preset.animationsEnabled,
+                              idleAnimationsEnabled: preset.idleAnimationsEnabled,
+                              transitionStyle: preset.transitionStyle,
+                              transitionDurationMs: preset.transitionDurationMs,
+                              animationIntensity: preset.animationIntensity,
+                              reducedMotion: preset.reducedMotion,
+                            })
+                          }
+                          className="p-3 rounded-xl text-left transition-all cursor-pointer space-y-1"
+                          style={{
+                            backgroundColor: active
+                              ? "var(--theme-secondary)"
+                              : "var(--theme-surface-muted)",
+                            border: active
+                              ? "1.5px solid var(--theme-primary-deep)"
+                              : "1px solid var(--theme-border)",
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black font-display">{preset.label}</span>
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full ${
+                                presetKey === "dynamic"
+                                  ? "uma-idle-breathe"
+                                  : presetKey === "balanced"
+                                  ? "opacity-90"
+                                  : "opacity-40"
+                              }`}
+                              style={{ backgroundColor: "var(--theme-primary-deep)" }}
+                            />
+                          </div>
+                          <p className="text-[10px] leading-snug" style={{ color: "var(--theme-text-muted)" }}>
+                            {preset.tagline}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* B. Global Animation Toggles */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <label
                     className="flex items-center justify-between gap-2 p-3 rounded-xl cursor-pointer text-xs font-bold"
                     style={{
@@ -1280,11 +1352,29 @@ export default function OverlayControlPage() {
                       border: "1px solid var(--theme-border)",
                     }}
                   >
-                    <span>Enable Overlay Animations</span>
+                    <span>Scene Transitions</span>
                     <input
                       type="checkbox"
                       checked={overlay?.animationsEnabled ?? true}
                       onChange={(e) => patchOverlay({ animationsEnabled: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#246B4B]"
+                    />
+                  </label>
+
+                  <label
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl cursor-pointer text-xs font-bold"
+                    style={{
+                      backgroundColor: (overlay?.idleAnimationsEnabled ?? true)
+                        ? "var(--theme-secondary)"
+                        : "var(--theme-surface-muted)",
+                      border: "1px solid var(--theme-border)",
+                    }}
+                  >
+                    <span>Idle Animations</span>
+                    <input
+                      type="checkbox"
+                      checked={overlay?.idleAnimationsEnabled ?? true}
+                      onChange={(e) => patchOverlay({ idleAnimationsEnabled: e.target.checked })}
                       className="w-4 h-4 rounded accent-[#246B4B]"
                     />
                   </label>
@@ -1298,7 +1388,7 @@ export default function OverlayControlPage() {
                       border: "1px solid var(--theme-border)",
                     }}
                   >
-                    <span>Reduced Motion Mode</span>
+                    <span>Reduced Motion</span>
                     <input
                       type="checkbox"
                       checked={overlay?.reducedMotion ?? false}
@@ -1326,10 +1416,11 @@ export default function OverlayControlPage() {
                       }}
                     >
                       <option value="fade-slide">Fade + Slide (Default)</option>
-                      <option value="fade">Smooth Fade</option>
-                      <option value="scale">Subtle Scale</option>
-                      <option value="reveal">Horizontal Reveal</option>
-                      <option value="blur">Blur-to-Clear</option>
+                      <option value="fade">Fade</option>
+                      <option value="slide">Slide</option>
+                      <option value="scale">Scale</option>
+                      <option value="reveal">Reveal</option>
+                      <option value="crossfade">Crossfade</option>
                     </select>
                   </div>
 
@@ -1363,14 +1454,14 @@ export default function OverlayControlPage() {
                       Duration (ms)
                     </label>
                     <input
-                      key={`dur-${overlay?.transitionDurationMs ?? 450}`}
+                      key={`dur-${overlay?.transitionDurationMs ?? 420}`}
                       type="number"
-                      min={150}
-                      max={1200}
-                      step={50}
-                      defaultValue={overlay?.transitionDurationMs ?? 450}
+                      min={180}
+                      max={1000}
+                      step={40}
+                      defaultValue={overlay?.transitionDurationMs ?? 420}
                       onBlur={(e) => {
-                        const val = Math.max(150, Math.min(1200, Number(e.target.value) || 450));
+                        const val = Math.max(180, Math.min(1000, Number(e.target.value) || 420));
                         void patchOverlay({ transitionDurationMs: val });
                       }}
                       className="w-full px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold"
@@ -1379,6 +1470,83 @@ export default function OverlayControlPage() {
                         border: "1px solid var(--theme-border)",
                       }}
                     />
+                  </div>
+                </div>
+
+                {/* C. Per-Overlay Animation Controls */}
+                <div className="space-y-2 pt-2 border-t border-[var(--theme-border)]">
+                  <span
+                    className="text-[10px] font-bold uppercase tracking-wider block"
+                    style={{ color: "var(--theme-text-muted)" }}
+                  >
+                    Per-Overlay Controls
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        { key: "lobby", label: "Lobby" },
+                        { key: "team", label: "Team" },
+                        { key: "individual", label: "Individual" },
+                        { key: "spotlight", label: "Spotlight" },
+                        { key: "live", label: "Live Race (Roster Static)" },
+                        { key: "result", label: "Result" },
+                        { key: "nextMatch", label: "Next Match" },
+                      ] as Array<{ key: OverlayAnimationKey; label: string }>
+                    ).map((item) => {
+                      const map = normalizePerOverlayAnimations(overlay?.perOverlayAnimations);
+                      const cur = map[item.key] || {};
+                      const transOn = cur.transitions ?? true;
+                      const idleOn = item.key === "live" ? false : (cur.idle ?? true);
+                      return (
+                        <div
+                          key={item.key}
+                          className="px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-xs"
+                          style={{
+                            backgroundColor: "var(--theme-surface-muted)",
+                            border: "1px solid var(--theme-border)",
+                          }}
+                        >
+                          <span className="font-bold truncate">{item.label}</span>
+                          <div className="flex items-center gap-2.5 shrink-0 text-[11px]">
+                            <label className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={transOn}
+                                onChange={(e) => {
+                                  const next = {
+                                    ...map,
+                                    [item.key]: { ...cur, transitions: e.target.checked },
+                                  };
+                                  void patchOverlay({ perOverlayAnimations: next });
+                                }}
+                                className="w-3.5 h-3.5 accent-[#246B4B]"
+                              />
+                              <span>Trans</span>
+                            </label>
+                            <label
+                              className={`inline-flex items-center gap-1 ${
+                                item.key === "live" ? "opacity-45 cursor-not-allowed" : "cursor-pointer"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={item.key === "live"}
+                                checked={idleOn}
+                                onChange={(e) => {
+                                  const next = {
+                                    ...map,
+                                    [item.key]: { ...cur, idle: e.target.checked },
+                                  };
+                                  void patchOverlay({ perOverlayAnimations: next });
+                                }}
+                                className="w-3.5 h-3.5 accent-[#246B4B]"
+                              />
+                              <span>Idle</span>
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </section>

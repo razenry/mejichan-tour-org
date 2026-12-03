@@ -12,6 +12,7 @@ import {
   SkillManagerModal,
   getProvenanceBadge,
 } from "@/components/admin/SkillManagerModal";
+import { UmaProfileEditorPanel } from "@/components/admin/UmaProfileEditorPanel";
 import { useTournaments } from "@/lib/useTournaments";
 import { ErrorState, OverlaySettingsSkeleton } from "@/components/ui/Skeleton";
 import { RUNNING_STYLE_OPTIONS, normalizeRunningStyle } from "@/lib/overlayLayout";
@@ -85,6 +86,7 @@ export default function SpotlightAdminPage() {
   const [selectedConfigId, setSelectedConfigId] = useState("");
   const [selectedEntryId, setSelectedEntryId] = useState("");
   const [editorTab, setEditorTab] = useState<EditorTab>("trainer");
+  const [workspaceMode, setWorkspaceMode] = useState<"spotlight" | "profiles">("spotlight");
 
   // Modals
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -178,14 +180,20 @@ export default function SpotlightAdminPage() {
       return;
     }
     queueMicrotask(() => {
+      const canonicalSkills =
+        selectedEntry.outfit?.outfitSkills && selectedEntry.outfit.outfitSkills.length > 0
+          ? selectedEntry.outfit.outfitSkills
+          : selectedEntry.skills || [];
       setEntryDraft({
-        playerId: selectedEntry.playerId || "",
+        playerId: selectedEntry.playerId || selectedEntry.outfit?.trainerPlayerId || "",
         customTrainerName: selectedEntry.customTrainerName || "",
-        customTrainerSubtitle: selectedEntry.customTrainerSubtitle || "",
-        customDescription: selectedEntry.customDescription || "",
-        runningStyle: selectedEntry.runningStyle || "",
+        customTrainerSubtitle:
+          selectedEntry.customTrainerSubtitle || selectedEntry.outfit?.trainerSubtitle || "",
+        customDescription:
+          selectedEntry.customDescription || selectedEntry.outfit?.description || "",
+        runningStyle: selectedEntry.runningStyle || selectedEntry.outfit?.runningStyle || "",
         status: selectedEntry.status === "published" ? "published" : "draft",
-        skills: (selectedEntry.skills || []).map((s) => ({
+        skills: canonicalSkills.map((s) => ({
           skillId: s.skillId,
           skill: s.skill,
           customDescription: s.customDescription || "",
@@ -570,6 +578,61 @@ export default function SpotlightAdminPage() {
               </div>
             </div>
 
+            {/* Unified Workspace Switcher: Spotlight Presentation vs Canonical Uma Profile Editor */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode("spotlight")}
+                className="px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-all"
+                style={
+                  workspaceMode === "spotlight"
+                    ? {
+                        backgroundColor: "var(--theme-primary-deep)",
+                        color: "var(--theme-primary-fg)",
+                      }
+                    : {
+                        backgroundColor: "var(--theme-surface)",
+                        border: "1px solid var(--theme-border)",
+                        color: "var(--theme-text-muted)",
+                      }
+                }
+              >
+                Spotlight Presentation
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode("profiles")}
+                className="px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-all"
+                style={
+                  workspaceMode === "profiles"
+                    ? {
+                        backgroundColor: "var(--theme-primary-deep)",
+                        color: "var(--theme-primary-fg)",
+                      }
+                    : {
+                        backgroundColor: "var(--theme-surface)",
+                        border: "1px solid var(--theme-border)",
+                        color: "var(--theme-text-muted)",
+                      }
+                }
+              >
+                Uma Profiles (Source of Truth)
+              </button>
+            </div>
+
+            {workspaceMode === "profiles" ? (
+              <UmaProfileEditorPanel
+                players={tournamentPlayers}
+                skillLibrary={skillLibrary}
+                onOpenSkillManager={() => setSkillModalOpen(true)}
+                onProfileSaved={() => {
+                  void loadConfigs();
+                  setPreviewNonce((n) => n + 1);
+                }}
+                flash={flash}
+              />
+            ) : (
+              <>
             {/* Configuration Selector & Create Bar */}
             <div
               className="p-4 rounded-xl flex flex-wrap items-center justify-between gap-3"
@@ -1677,6 +1740,8 @@ export default function SpotlightAdminPage() {
                   )}
                 </div>
               </div>
+            )}
+              </>
             )}
           </>
         )}

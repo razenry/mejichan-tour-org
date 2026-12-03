@@ -7,6 +7,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { UmaSearchModal } from "@/components/admin/UmaSearchModal";
 import { SetupChecklist } from "@/components/admin/SetupChecklist";
 import { OverlayPreviewFrame } from "@/components/admin/OverlayPreviewFrame";
+import { MatchControlSpotlightDeck } from "@/components/admin/MatchControlSpotlightDeck";
 import { useTournaments } from "@/lib/useTournaments";
 import { ErrorState, MatchesSkeleton } from "@/components/ui/Skeleton";
 import { TeamLogoUpload } from "@/components/admin/TeamLogoUpload";
@@ -2537,6 +2538,18 @@ export default function MatchesPage() {
                   );
                 })}
               </div>
+
+              <MatchControlSpotlightDeck
+                tournamentId={tournament.id}
+                currentOverlayMode={overlay?.overlayMode || "lobby"}
+                activeSpotlightConfigId={
+                  (overlay as { activeSpotlightConfigId?: string | null } | undefined)
+                    ?.activeSpotlightConfigId
+                }
+                onOverlayChanged={async () => {
+                  await fetchTournaments();
+                }}
+              />
             </div>
 
             <div
