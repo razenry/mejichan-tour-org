@@ -10,7 +10,23 @@ export const spotlightConfigInclude = {
     orderBy: { displayOrder: "asc" as const },
     include: {
       character: true,
-      outfit: true,
+      outfit: {
+        include: {
+          trainerPlayer: {
+            include: {
+              teamMembers: {
+                include: { team: true },
+              },
+            },
+          },
+          outfitSkills: {
+            orderBy: { displayOrder: "asc" as const },
+            include: {
+              skill: true,
+            },
+          },
+        },
+      },
       player: {
         include: {
           teamMembers: {

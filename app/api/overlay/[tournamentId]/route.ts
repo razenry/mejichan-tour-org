@@ -188,6 +188,22 @@ export async function POST(
         ? Prisma.JsonNull
         : (validated.overlayCustomTheme as Prisma.InputJsonValue);
 
+    const perOverlayAnimValue =
+      validated.perOverlayAnimations === undefined
+        ? undefined
+        : validated.perOverlayAnimations === null
+        ? Prisma.JsonNull
+        : (validated.perOverlayAnimations as Prisma.InputJsonValue);
+
+    // Priority Safety Rule: switching to Live Race or Result pauses active Spotlight autoplay
+    // so a slideshow can never unexpectedly override a higher-priority broadcast scene.
+    if (validated.overlayMode === "live" || validated.overlayMode === "result") {
+      await prisma.spotlightConfiguration.updateMany({
+        where: { tournamentId, autoAdvance: true },
+        data: { isPaused: true },
+      });
+    }
+
     const updated = await prisma.overlaySettings.upsert({
       where: { tournamentId },
       update: {
@@ -237,6 +253,12 @@ export async function POST(
             : undefined,
         animationsEnabled:
           validated.animationsEnabled !== undefined ? validated.animationsEnabled : undefined,
+        idleAnimationsEnabled:
+          validated.idleAnimationsEnabled !== undefined
+            ? validated.idleAnimationsEnabled
+            : undefined,
+        animationPreset:
+          validated.animationPreset !== undefined ? validated.animationPreset : undefined,
         transitionStyle:
           validated.transitionStyle !== undefined ? validated.transitionStyle : undefined,
         transitionDurationMs:
@@ -247,6 +269,7 @@ export async function POST(
           validated.animationIntensity !== undefined ? validated.animationIntensity : undefined,
         reducedMotion:
           validated.reducedMotion !== undefined ? validated.reducedMotion : undefined,
+        perOverlayAnimations: perOverlayAnimValue,
       },
       create: {
         tournamentId,
@@ -292,10 +315,16 @@ export async function POST(
             : (validated.overlayCustomTheme as Prisma.InputJsonValue),
         activeSpotlightConfigId: validated.activeSpotlightConfigId || null,
         animationsEnabled: validated.animationsEnabled ?? true,
+        idleAnimationsEnabled: validated.idleAnimationsEnabled ?? true,
+        animationPreset: validated.animationPreset || "balanced",
         transitionStyle: validated.transitionStyle || "fade-slide",
-        transitionDurationMs: validated.transitionDurationMs ?? 450,
+        transitionDurationMs: validated.transitionDurationMs ?? 420,
         animationIntensity: validated.animationIntensity || "normal",
         reducedMotion: validated.reducedMotion ?? false,
+        perOverlayAnimations:
+          validated.perOverlayAnimations === undefined || validated.perOverlayAnimations === null
+            ? Prisma.JsonNull
+            : (validated.perOverlayAnimations as Prisma.InputJsonValue),
       },
       include: overlayInclude,
     });

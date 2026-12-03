@@ -3,6 +3,12 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import type { CustomThemeColors, ThemePresetId } from "@/lib/themes";
 import type {
+  AnimationIntensity,
+  AnimationPreset,
+  PerOverlayAnimationsMap,
+  TransitionStyle,
+} from "@/lib/animations";
+import type {
   LayoutPreset,
   OverlayAlignment,
   ParticipantDisplayMode,
@@ -65,6 +71,32 @@ export interface SpotlightEntryDTO {
     renderImg?: string | null;
     rarity?: number | null;
     runningStyle?: string | null;
+    description?: string | null;
+    trainerPlayerId?: string | null;
+    trainerSubtitle?: string | null;
+    trainerPlayer?: {
+      id: string;
+      name: string;
+      playerKey?: string | null;
+      avatarUrl?: string | null;
+      teamMembers?: Array<{
+        team: {
+          id: string;
+          name: string;
+          shortName?: string | null;
+          color: string;
+          logoUrl?: string | null;
+        };
+      }>;
+    } | null;
+    outfitSkills?: Array<{
+      id: string;
+      skillId: string;
+      customDescription?: string | null;
+      displayOrder: number;
+      isHighlighted: boolean;
+      skill: SpotlightSkillDTO;
+    }>;
   };
   player?: {
     id: string;
@@ -156,10 +188,13 @@ export interface OverlayData {
   overlayCustomTheme?: Partial<CustomThemeColors> | null;
   activeSpotlightConfigId?: string | null;
   animationsEnabled?: boolean;
-  transitionStyle?: "fade" | "fade-slide" | "scale" | "reveal" | "blur";
+  idleAnimationsEnabled?: boolean;
+  animationPreset?: AnimationPreset;
+  transitionStyle?: TransitionStyle;
   transitionDurationMs?: number;
-  animationIntensity?: "subtle" | "normal" | "expressive";
+  animationIntensity?: AnimationIntensity;
   reducedMotion?: boolean;
+  perOverlayAnimations?: PerOverlayAnimationsMap | null;
   activeSpotlightConfig?: SpotlightConfigDTO | null;
   updatedAt: string;
   tournament: {

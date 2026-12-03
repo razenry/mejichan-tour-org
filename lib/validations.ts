@@ -212,13 +212,27 @@ export const OverlaySettingsUpdateSchema = z.object({
     .enum(["fresh-green", "forest", "mint", "ocean", "sunset", "dark", "custom"])
     .optional(),
   overlayCustomTheme: CustomThemeSchema.optional().nullable(),
-  // Spotlight & Animation settings
+  // Spotlight & Global Animation settings
   activeSpotlightConfigId: z.string().optional().nullable(),
   animationsEnabled: z.boolean().optional(),
-  transitionStyle: z.enum(["fade", "fade-slide", "scale", "reveal", "blur"]).optional(),
-  transitionDurationMs: z.number().int().min(150).max(1200).optional(),
+  idleAnimationsEnabled: z.boolean().optional(),
+  animationPreset: z.enum(["minimal", "balanced", "dynamic"]).optional(),
+  transitionStyle: z
+    .enum(["fade", "slide", "scale", "reveal", "fade-slide", "crossfade"])
+    .optional(),
+  transitionDurationMs: z.number().int().min(180).max(1000).optional(),
   animationIntensity: z.enum(["subtle", "normal", "expressive"]).optional(),
   reducedMotion: z.boolean().optional(),
+  perOverlayAnimations: z
+    .record(
+      z.string(),
+      z.object({
+        transitions: z.boolean().optional(),
+        idle: z.boolean().optional(),
+      })
+    )
+    .optional()
+    .nullable(),
 });
 
 export const OverlaySettingsSchema = OverlaySettingsUpdateSchema.extend({
@@ -325,6 +339,14 @@ export const SpotlightEntryUpdateSchema = z.object({
   runningStyle: z.string().max(30).optional().nullable(),
   status: z.enum(["draft", "published"]).optional(),
   displayOrder: z.number().int().min(0).max(100).optional(),
+  skills: z.array(SpotlightSkillAssignmentInputSchema).max(20).optional(),
+});
+
+export const UmaProfileUpdateSchema = z.object({
+  runningStyle: z.string().max(30).optional().nullable(),
+  description: z.string().max(600).optional().nullable(),
+  trainerPlayerId: z.string().optional().nullable(),
+  trainerSubtitle: z.string().max(120).optional().nullable(),
   skills: z.array(SpotlightSkillAssignmentInputSchema).max(20).optional(),
 });
 

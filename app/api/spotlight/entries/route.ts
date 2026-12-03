@@ -143,20 +143,20 @@ export async function PUT(req: NextRequest) {
       });
 
       if (validated.skills !== undefined) {
-        await tx.spotlightSkillAssignment.deleteMany({
-          where: { spotlightEntryId: existing.id },
+        // Canonical single source of truth: write skill assignments to OutfitSkill on the Uma Profile
+        await tx.outfitSkill.deleteMany({
+          where: { outfitId: existing.outfitId },
         });
         if (validated.skills.length > 0) {
-          // Deduplicate by skillId while preserving order
           const seen = new Set<string>();
           const uniqueSkills = validated.skills.filter((s) => {
             if (seen.has(s.skillId)) return false;
             seen.add(s.skillId);
             return true;
           });
-          await tx.spotlightSkillAssignment.createMany({
+          await tx.outfitSkill.createMany({
             data: uniqueSkills.map((s, idx) => ({
-              spotlightEntryId: existing.id,
+              outfitId: existing.outfitId,
               skillId: s.skillId,
               customDescription: s.customDescription?.trim() || null,
               displayOrder: idx,

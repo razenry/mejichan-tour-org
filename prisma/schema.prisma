@@ -94,6 +94,7 @@ model Player {
   participants     MatchParticipant[]
   memberUmas       MemberUma[]
   matchResults     MatchResult[]
+  umaProfiles      UmaOutfit[]
   spotlightEntries SpotlightEntry[]
 }
 
@@ -153,21 +154,26 @@ model UmaOutfit {
   thumbImg     String?
   renderImg    String?
   imageUrl     String?
-  rarity       Int?
-  runningStyle String?
-  gametoraId   String?
-  source       String?
-  sourceId     String?
-  syncedAt     DateTime @default(now())
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  rarity          Int?
+  runningStyle    String?
+  description     String?
+  trainerPlayerId String?
+  trainerSubtitle String?
+  gametoraId      String?
+  source          String?
+  sourceId        String?
+  syncedAt        DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   character        UmaCharacter     @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  trainerPlayer    Player?          @relation(fields: [trainerPlayerId], references: [id], onDelete: SetNull)
   outfitSkills     OutfitSkill[]
   memberUmas       MemberUma[]
   spotlightEntries SpotlightEntry[]
 
   @@index([characterId])
+  @@index([trainerPlayerId])
 }
 
 model UmaSkill {
@@ -276,10 +282,14 @@ model SpotlightSkillAssignment {
 }
 
 model OutfitSkill {
-  id        String   @id @default(cuid())
-  outfitId  String
-  skillId   String
-  createdAt DateTime @default(now())
+  id                String   @id @default(cuid())
+  outfitId          String
+  skillId           String
+  customDescription String?
+  displayOrder      Int      @default(0)
+  isHighlighted     Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   outfit UmaOutfit @relation(fields: [outfitId], references: [id], onDelete: Cascade)
   skill  UmaSkill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
@@ -439,10 +449,13 @@ model OverlaySettings {
   // Spotlight & Broadcast Animation Settings
   activeSpotlightConfigId String?
   animationsEnabled       Boolean  @default(true)
-  transitionStyle         String   @default("fade-slide") // fade, fade-slide, scale, reveal, blur
-  transitionDurationMs    Int      @default(450)
+  idleAnimationsEnabled   Boolean  @default(true)
+  animationPreset         String   @default("balanced") // minimal, balanced, dynamic
+  transitionStyle         String   @default("fade-slide") // fade, slide, scale, reveal, fade-slide, crossfade
+  transitionDurationMs    Int      @default(420)
   animationIntensity      String   @default("normal") // subtle, normal, expressive
   reducedMotion           Boolean  @default(false)
+  perOverlayAnimations    Json?
   updatedAt               DateTime @updatedAt
 
   tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
