@@ -106,3 +106,118 @@ body:has(.overlay-transparent-root) {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--theme-primary);
 }
+
+/* ========================================================================= */
+/* BROADCAST OVERLAY TRANSITION & PURPOSEFUL ENTRANCE ANIMATIONS             */
+/* GPU-friendly transform/opacity only; zero continuous loops on race roster */
+/* ========================================================================= */
+
+@keyframes umaFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes umaFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes umaSlideIn {
+  from { opacity: 0; transform: translate3d(0, var(--uma-dist, 16px), 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes umaSlideOut {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(0, calc(var(--uma-dist, 16px) * -0.6), 0); }
+}
+
+@keyframes umaScaleIn {
+  from { opacity: 0; transform: scale(var(--uma-scale, 0.96)); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes umaScaleOut {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(var(--uma-scale, 0.96)); }
+}
+
+@keyframes umaRevealIn {
+  from { opacity: 0; transform: translate3d(calc(var(--uma-dist, 18px) * -1), 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes umaRevealOut {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(var(--uma-dist, 18px), 0, 0); }
+}
+
+@keyframes umaBlurIn {
+  from { opacity: 0; filter: blur(6px); transform: scale(0.985); }
+  to { opacity: 1; filter: blur(0); transform: scale(1); }
+}
+@keyframes umaBlurOut {
+  from { opacity: 1; filter: blur(0); transform: scale(1); }
+  to { opacity: 0; filter: blur(5px); transform: scale(0.985); }
+}
+
+@keyframes umaPortraitReveal {
+  from { opacity: 0; transform: translate3d(-14px, 0, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes umaStaggerItem {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.uma-anim-enter-fade { animation: umaFadeIn var(--uma-dur, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both; }
+.uma-anim-exit-fade { animation: umaFadeOut var(--uma-dur, 260ms) ease-in both; }
+
+.uma-anim-enter-fade-slide { animation: umaSlideIn var(--uma-dur, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both; }
+.uma-anim-exit-fade-slide { animation: umaSlideOut var(--uma-dur, 260ms) ease-in both; }
+
+.uma-anim-enter-scale { animation: umaScaleIn var(--uma-dur, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both; }
+.uma-anim-exit-scale { animation: umaScaleOut var(--uma-dur, 260ms) ease-in both; }
+
+.uma-anim-enter-reveal { animation: umaRevealIn var(--uma-dur, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both; }
+.uma-anim-exit-reveal { animation: umaRevealOut var(--uma-dur, 260ms) ease-in both; }
+
+.uma-anim-enter-blur { animation: umaBlurIn var(--uma-dur, 420ms) cubic-bezier(0.22, 1, 0.36, 1) both; }
+.uma-anim-exit-blur { animation: umaBlurOut var(--uma-dur, 260ms) ease-in both; }
+
+.uma-portrait-reveal {
+  animation: umaPortraitReveal var(--uma-dur, 480ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.uma-stagger-in {
+  animation: umaStaggerItem var(--uma-dur, 380ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--uma-delay, 0ms);
+}
+
+/* Race-start roster plays ONCE on mount and stays 100% static afterward */
+.uma-roster-once {
+  animation: umaFadeIn 280ms ease-out 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uma-anim-enter-fade,
+  .uma-anim-exit-fade,
+  .uma-anim-enter-fade-slide,
+  .uma-anim-exit-fade-slide,
+  .uma-anim-enter-scale,
+  .uma-anim-exit-scale,
+  .uma-anim-enter-reveal,
+  .uma-anim-exit-reveal,
+  .uma-anim-enter-blur,
+  .uma-anim-exit-blur,
+  .uma-portrait-reveal,
+  .uma-stagger-in,
+  .uma-roster-once {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+[data-animations="off"] .uma-portrait-reveal,
+[data-animations="off"] .uma-stagger-in,
+[data-animations="off"] .uma-roster-once {
+  animation: none !important;
+  transition: none !important;
+}

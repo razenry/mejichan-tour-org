@@ -122,8 +122,11 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
     );
   };
 
+  const animationsOn = (data.animationsEnabled ?? true) && !(data.reducedMotion ?? false);
+
   return (
     <div
+      data-animations={animationsOn ? "on" : "off"}
       className={`${viewportClass} flex items-center justify-center select-none`}
       style={{
         padding: is720p ? "20px" : "36px",
@@ -321,17 +324,20 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
                   <p className="font-bold text-xs">No results recorded yet for this match.</p>
                 </div>
               ) : (
-                results.map((res) => {
+                results.map((res, idx) => {
                   const char = res.character;
                   const player = res.player;
                   return (
                     <div
                       key={res.id}
-                      className="flex items-center justify-between px-3 py-2 rounded-lg"
-                      style={{
-                        backgroundColor: theme.surface,
-                        border: `1px solid ${theme.border}`,
-                      }}
+                      className="uma-stagger-in flex items-center justify-between px-3 py-2 rounded-lg"
+                      style={
+                        {
+                          backgroundColor: theme.surface,
+                          border: `1px solid ${theme.border}`,
+                          "--uma-delay": `${idx * 55}ms`,
+                        } as React.CSSProperties
+                      }
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {getRankBadge(res.rank)}

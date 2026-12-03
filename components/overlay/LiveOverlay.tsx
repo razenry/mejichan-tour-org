@@ -38,8 +38,11 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
   const { participants } = extractMatchParticipants(data);
   const align = getAlignmentClasses(data.overlayAlign || "bottom-left");
 
+  const animationsOn = (data.animationsEnabled ?? true) && !(data.reducedMotion ?? false);
+
   return (
     <div
+      data-animations={animationsOn ? "on" : "off"}
       className={`${viewportClass} flex flex-col justify-between pointer-events-none select-none`}
       style={{
         backgroundColor: data.opaqueBackground ? theme.background : "transparent",
@@ -166,10 +169,16 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
         </div>
       )}
 
-      {/* Content-driven compact roster panel aligned anywhere in the viewport via overlayAlign */}
-      <div className={`flex-1 min-h-0 w-full flex ${align.justify} ${align.items} pt-3`}>
+      {/* Content-driven compact roster panel aligned anywhere in the viewport via overlayAlign.
+          MANDATORY RACE STABILITY EXCEPTION: plays subtle one-time fade on mount ONLY, then stays 100% static! */}
+      <div
+        data-race-roster="stable"
+        className={`flex-1 min-h-0 w-full flex ${align.justify} ${align.items} pt-3`}
+      >
         {showRoster && effectiveMode && participants.length > 0 && (
-          <CompactRosterContent data={data} theme={theme} />
+          <div className={animationsOn ? "uma-roster-once" : ""}>
+            <CompactRosterContent data={data} theme={theme} />
+          </div>
         )}
       </div>
     </div>

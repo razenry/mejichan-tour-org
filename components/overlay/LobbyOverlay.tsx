@@ -76,8 +76,11 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
     }
   };
 
+  const animationsOn = (data.animationsEnabled ?? true) && !(data.reducedMotion ?? false);
+
   return (
     <div
+      data-animations={animationsOn ? "on" : "off"}
       className={`${viewportClass} flex ${align.justify} ${align.items} select-none`}
       style={{
         backgroundColor: data.opaqueBackground ? theme.background : "transparent",
@@ -86,7 +89,7 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
     >
       {/* Content-sized master stack: occupies ONLY what the header + participants need! */}
       <div
-        className="flex flex-col"
+        className="uma-stagger-in flex flex-col"
         style={{
           width: "fit-content",
           height: "fit-content",
