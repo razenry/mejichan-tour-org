@@ -216,6 +216,7 @@ export const OverlaySettingsUpdateSchema = z.object({
   activeSpotlightConfigId: z.string().optional().nullable(),
   animationsEnabled: z.boolean().optional(),
   idleAnimationsEnabled: z.boolean().optional(),
+  floatingAnimationsEnabled: z.boolean().optional(),
   animationPreset: z.enum(["minimal", "balanced", "dynamic"]).optional(),
   transitionStyle: z
     .enum(["fade", "slide", "scale", "reveal", "fade-slide", "crossfade"])
@@ -313,7 +314,8 @@ export const SpotlightEntryAddSchema = z.object({
   items: z
     .array(
       z.object({
-        charaId: z.number().int().positive(),
+        outfitDbId: z.string().min(1).optional(),
+        charaId: z.number().int().positive().optional(),
         outfitId: z.number().int().positive().optional().nullable(),
         playerId: z.string().optional().nullable(),
       })

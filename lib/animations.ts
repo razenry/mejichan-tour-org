@@ -33,6 +33,7 @@ export interface AnimationPresetConfig {
   tagline: string;
   animationsEnabled: boolean;
   idleAnimationsEnabled: boolean;
+  floatingAnimationsEnabled: boolean;
   transitionStyle: TransitionStyle;
   transitionDurationMs: number;
   animationIntensity: AnimationIntensity;
@@ -43,9 +44,10 @@ export const ANIMATION_PRESETS: Record<AnimationPreset, AnimationPresetConfig> =
   minimal: {
     id: "minimal",
     label: "Minimal",
-    tagline: "Almost static with ultra-light fade transitions and no idle motion.",
+    tagline: "Almost static with ultra-light fade transitions, no floating, and minimal motion.",
     animationsEnabled: true,
     idleAnimationsEnabled: false,
+    floatingAnimationsEnabled: false,
     transitionStyle: "fade",
     transitionDurationMs: 280,
     animationIntensity: "subtle",
@@ -54,9 +56,10 @@ export const ANIMATION_PRESETS: Record<AnimationPreset, AnimationPresetConfig> =
   balanced: {
     id: "balanced",
     label: "Balanced",
-    tagline: "Recommended default. Smooth Fade + Slide transitions, gentle glow, and subtle ambient motion.",
+    tagline: "Recommended default. Smooth Fade + Slide transitions, subtle floating cards, and gentle glow.",
     animationsEnabled: true,
     idleAnimationsEnabled: true,
+    floatingAnimationsEnabled: true,
     transitionStyle: "fade-slide",
     transitionDurationMs: 420,
     animationIntensity: "normal",
@@ -65,9 +68,10 @@ export const ANIMATION_PRESETS: Record<AnimationPreset, AnimationPresetConfig> =
   dynamic: {
     id: "dynamic",
     label: "Dynamic",
-    tagline: "Expressive Spotlight reveal, soft floating artwork, subtle particles, and winner highlights.",
+    tagline: "Expressive Spotlight transitions, character floating, subtle particles, and winner highlights.",
     animationsEnabled: true,
     idleAnimationsEnabled: true,
+    floatingAnimationsEnabled: true,
     transitionStyle: "fade-slide",
     transitionDurationMs: 480,
     animationIntensity: "expressive",
@@ -78,6 +82,7 @@ export const ANIMATION_PRESETS: Record<AnimationPreset, AnimationPresetConfig> =
 export interface GlobalAnimationInput {
   animationsEnabled?: boolean;
   idleAnimationsEnabled?: boolean;
+  floatingAnimationsEnabled?: boolean;
   animationPreset?: string | null;
   transitionStyle?: string | null;
   transitionDurationMs?: number | null;
@@ -89,6 +94,8 @@ export interface GlobalAnimationInput {
 export interface ResolvedOverlayAnimation {
   transitionsEnabled: boolean;
   idleEnabled: boolean;
+  /** Independent floating container/card animation toggle (ALWAYS false on Live Race) */
+  floatingEnabled: boolean;
   /** Always false on Live Race to enforce Race Roster Stability Exception */
   allowRosterIdle: boolean;
   allowParticles: boolean;
@@ -139,18 +146,25 @@ export function resolveOverlayAnimation(
 
   const globalTransitions = settings?.animationsEnabled ?? true;
   const globalIdle = settings?.idleAnimationsEnabled ?? true;
+  const globalFloating = settings?.floatingAnimationsEnabled ?? true;
 
   const transitionsEnabled =
     !reducedMotion &&
     globalTransitions &&
     (override?.transitions !== undefined ? override.transitions : true);
 
-  // Race Roster Stability Exception: Live Race roster NEVER runs idle animations
+  // Race Roster Stability Exception: Live Race roster NEVER runs idle or floating animations
   const isLiveRace = overlayKey === "live";
   const idleEnabled =
     !reducedMotion &&
     !isLiveRace &&
     globalIdle &&
+    (override?.idle !== undefined ? override.idle : true);
+
+  const floatingEnabled =
+    !reducedMotion &&
+    !isLiveRace &&
+    globalFloating &&
     (override?.idle !== undefined ? override.idle : true);
 
   const rawStyle = settings?.transitionStyle;
@@ -176,6 +190,7 @@ export function resolveOverlayAnimation(
   return {
     transitionsEnabled,
     idleEnabled,
+    floatingEnabled,
     allowRosterIdle: false,
     allowParticles: idleEnabled && overlayKey === "spotlight" && (preset === "dynamic" || intensity === "expressive"),
     preset,

@@ -257,6 +257,10 @@ export async function POST(
           validated.idleAnimationsEnabled !== undefined
             ? validated.idleAnimationsEnabled
             : undefined,
+        floatingAnimationsEnabled:
+          validated.floatingAnimationsEnabled !== undefined
+            ? validated.floatingAnimationsEnabled
+            : undefined,
         animationPreset:
           validated.animationPreset !== undefined ? validated.animationPreset : undefined,
         transitionStyle:
@@ -316,6 +320,7 @@ export async function POST(
         activeSpotlightConfigId: validated.activeSpotlightConfigId || null,
         animationsEnabled: validated.animationsEnabled ?? true,
         idleAnimationsEnabled: validated.idleAnimationsEnabled ?? true,
+        floatingAnimationsEnabled: validated.floatingAnimationsEnabled ?? true,
         animationPreset: validated.animationPreset || "balanced",
         transitionStyle: validated.transitionStyle || "fade-slide",
         transitionDurationMs: validated.transitionDurationMs ?? 420,

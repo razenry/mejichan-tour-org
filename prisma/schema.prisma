@@ -447,10 +447,11 @@ model OverlaySettings {
   overlayThemePreset      String   @default("fresh-green") // fresh-green, forest, mint, ocean, sunset, dark, custom
   overlayCustomTheme      Json?
   // Spotlight & Broadcast Animation Settings
-  activeSpotlightConfigId String?
-  animationsEnabled       Boolean  @default(true)
-  idleAnimationsEnabled   Boolean  @default(true)
-  animationPreset         String   @default("balanced") // minimal, balanced, dynamic
+  activeSpotlightConfigId   String?
+  animationsEnabled         Boolean  @default(true)
+  idleAnimationsEnabled     Boolean  @default(true)
+  floatingAnimationsEnabled Boolean  @default(true)
+  animationPreset           String   @default("balanced") // minimal, balanced, dynamic
   transitionStyle         String   @default("fade-slide") // fade, slide, scale, reveal, fade-slide, crossfade
   transitionDurationMs    Int      @default(420)
   animationIntensity      String   @default("normal") // subtle, normal, expressive

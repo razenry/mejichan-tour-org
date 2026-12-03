@@ -36,13 +36,26 @@ export async function POST(req: NextRequest) {
     const skippedOutfits: number[] = [];
 
     for (const item of validated.items) {
-      const character = await getOrFetchCharacterDetail(item.charaId);
-      const outfits = await getCharacterOutfits(item.charaId);
-      const targetOutfit = item.outfitId
-        ? outfits.find((o) => o.outfitId === item.outfitId) || outfits[0]
-        : outfits[0];
+      let targetOutfit = null;
+      let characterId = "";
 
-      if (!targetOutfit) continue;
+      if (item.outfitDbId) {
+        const dbOutfit = await prisma.umaOutfit.findUnique({
+          where: { id: item.outfitDbId },
+        });
+        if (!dbOutfit) continue;
+        targetOutfit = dbOutfit;
+        characterId = dbOutfit.characterId;
+      } else if (item.charaId) {
+        const character = await getOrFetchCharacterDetail(item.charaId);
+        const outfits = await getCharacterOutfits(item.charaId);
+        targetOutfit = item.outfitId
+          ? outfits.find((o) => o.outfitId === item.outfitId) || outfits[0]
+          : outfits[0];
+        characterId = character.id;
+      }
+
+      if (!targetOutfit || !characterId) continue;
 
       const duplicate = await prisma.spotlightEntry.findUnique({
         where: {
@@ -60,9 +73,9 @@ export async function POST(req: NextRequest) {
       const created = await prisma.spotlightEntry.create({
         data: {
           configurationId: config.id,
-          characterId: character.id,
+          characterId,
           outfitId: targetOutfit.id,
-          playerId: item.playerId || null,
+          playerId: item.playerId || targetOutfit.trainerPlayerId || null,
           runningStyle: targetOutfit.runningStyle || null,
           status: config.status === "published" ? "published" : "draft",
           displayOrder: nextOrder++,
@@ -250,11 +263,39 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    await prisma.spotlightEntry.delete({ where: { id: entryId } });
+    const refreshed = await prisma.$transaction(async (tx) => {
+      await tx.spotlightEntry.delete({ where: { id: entryId } });
 
-    const refreshed = await prisma.spotlightConfiguration.findUnique({
-      where: { id: existing.configurationId },
-      include: spotlightConfigInclude,
+      // Re-index remaining entries cleanly and clamp activeEntryIndex so OBS never goes out of bounds
+      const remaining = await tx.spotlightEntry.findMany({
+        where: { configurationId: existing.configurationId },
+        orderBy: { displayOrder: "asc" },
+        select: { id: true },
+      });
+
+      for (let i = 0; i < remaining.length; i++) {
+        await tx.spotlightEntry.update({
+          where: { id: remaining[i].id },
+          data: { displayOrder: i },
+        });
+      }
+
+      const clampedIndex = Math.max(
+        0,
+        Math.min(existing.configuration.activeEntryIndex, Math.max(0, remaining.length - 1))
+      );
+
+      if (clampedIndex !== existing.configuration.activeEntryIndex) {
+        await tx.spotlightConfiguration.update({
+          where: { id: existing.configurationId },
+          data: { activeEntryIndex: clampedIndex },
+        });
+      }
+
+      return tx.spotlightConfiguration.findUnique({
+        where: { id: existing.configurationId },
+        include: spotlightConfigInclude,
+      });
     });
 
     realtimeHub.broadcast(existing.configuration.tournamentId, "spotlight_updated", {

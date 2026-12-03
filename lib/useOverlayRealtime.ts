@@ -189,6 +189,7 @@ export interface OverlayData {
   activeSpotlightConfigId?: string | null;
   animationsEnabled?: boolean;
   idleAnimationsEnabled?: boolean;
+  floatingAnimationsEnabled?: boolean;
   animationPreset?: AnimationPreset;
   transitionStyle?: TransitionStyle;
   transitionDurationMs?: number;
