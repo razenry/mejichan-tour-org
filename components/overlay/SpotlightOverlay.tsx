@@ -378,25 +378,39 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
 
                     {config.showSkills && resolved.skills.length > 0 && (
                       <div className="space-y-1.5 pt-1">
-                        {resolved.skills.slice(0, 4).map((s) => (
-                          <div
-                            key={s.id}
-                            className="px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs"
-                            style={{
-                              backgroundColor: s.isHighlighted ? theme.secondary : theme.surfaceMuted,
-                              border: s.isHighlighted
-                                ? `1px solid ${theme.primaryDeep}`
-                                : `1px solid ${theme.border}`,
-                            }}
-                          >
-                            <span className="font-bold truncate" style={{ color: theme.text }}>
-                              {s.skill.nameEn}
-                            </span>
-                            {s.isHighlighted && (
-                              <Star className="w-3 h-3 shrink-0" fill="#F59E0B" color="#D97706" />
-                            )}
-                          </div>
-                        ))}
+                        <span
+                          className="text-[10px] font-black uppercase tracking-wider block"
+                          style={{ color: theme.primaryDeep }}
+                        >
+                          Skills ({resolved.skills.length})
+                        </span>
+                        <div
+                          className={
+                            resolved.skills.length > 5
+                              ? "grid grid-cols-2 gap-1"
+                              : "space-y-1"
+                          }
+                        >
+                          {resolved.skills.map((s) => (
+                            <div
+                              key={s.id}
+                              className="px-2 py-1 rounded-lg flex items-center justify-between gap-1.5 text-[11px]"
+                              style={{
+                                backgroundColor: s.isHighlighted ? theme.secondary : theme.surfaceMuted,
+                                border: s.isHighlighted
+                                  ? `1px solid ${theme.primaryDeep}`
+                                  : `1px solid ${theme.border}`,
+                              }}
+                            >
+                              <span className="font-bold truncate" style={{ color: theme.text }}>
+                                {s.skill.nameEn}
+                              </span>
+                              {s.isHighlighted && (
+                                <Star className="w-2.5 h-2.5 shrink-0" fill="#F59E0B" color="#D97706" />
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -669,75 +683,100 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
                 </div>
               )}
 
-              {/* Staggered Skills List (from canonical Uma Profile) */}
-              {config.showSkills && resolved.skills.length > 0 && (
-                <div className="flex-1 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span
-                      className="text-[11px] font-black uppercase tracking-wider font-display"
-                      style={{ color: theme.primaryDeep }}
-                    >
-                      Featured Skills ({resolved.skills.length})
-                    </span>
-                  </div>
+              {/* Staggered Skills List (adaptive density so ALL assigned skills display cleanly) */}
+              {config.showSkills && resolved.skills.length > 0 && (() => {
+                const count = resolved.skills.length;
+                const isDense = count > 10;
+                const isMedium = count > 6 && count <= 10;
+                const gridColsClass = isDense
+                  ? "grid-cols-2 sm:grid-cols-3 gap-2"
+                  : isMedium
+                  ? "grid-cols-2 gap-2"
+                  : "grid-cols-1 sm:grid-cols-2 gap-2.5";
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {resolved.skills.slice(0, 6).map((item, idx) => {
-                      const desc =
-                        item.customDescription ||
-                        item.skill.description ||
-                        item.skill.effectDescription ||
-                        null;
-                      return (
-                        <div
-                          key={item.id}
-                          className="uma-stagger-in p-3 rounded-xl space-y-1"
-                          style={
-                            {
-                              backgroundColor: item.isHighlighted
-                                ? theme.secondary
-                                : theme.surfaceMuted,
-                              border: item.isHighlighted
-                                ? `1.5px solid ${theme.primaryDeep}`
-                                : `1px solid ${theme.border}`,
-                              "--uma-delay": `${180 + idx * 65}ms`,
-                            } as React.CSSProperties
-                          }
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className="text-xs font-black font-display truncate"
-                              style={{ color: theme.text }}
-                            >
-                              {item.skill.nameEn}
-                            </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {item.skill.verificationStatus === "verified" && (
-                                <ShieldCheck
-                                  className="w-3.5 h-3.5"
-                                  style={{ color: theme.primaryDeep }}
-                                />
-                              )}
-                              {item.isHighlighted && (
-                                <Star className="w-3.5 h-3.5" fill="#F59E0B" color="#D97706" />
-                              )}
+                return (
+                  <div className="flex-1 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span
+                        className="text-[11px] font-black uppercase tracking-wider font-display"
+                        style={{ color: theme.primaryDeep }}
+                      >
+                        Featured Skills ({count})
+                      </span>
+                    </div>
+
+                    <div className={`grid ${gridColsClass}`}>
+                      {resolved.skills.map((item, idx) => {
+                        const desc =
+                          item.customDescription ||
+                          item.skill.description ||
+                          item.skill.effectDescription ||
+                          null;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`uma-stagger-in rounded-xl ${
+                              isDense ? "px-2.5 py-2 space-y-0.5" : isMedium ? "p-2.5 space-y-0.5" : "p-3 space-y-1"
+                            }`}
+                            style={
+                              {
+                                backgroundColor: item.isHighlighted
+                                  ? theme.secondary
+                                  : theme.surfaceMuted,
+                                border: item.isHighlighted
+                                  ? `1.5px solid ${theme.primaryDeep}`
+                                  : `1px solid ${theme.border}`,
+                                "--uma-delay": `${140 + Math.min(idx, 14) * 35}ms`,
+                              } as React.CSSProperties
+                            }
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span
+                                className={`${
+                                  isDense ? "text-[11px]" : "text-xs"
+                                } font-black font-display truncate`}
+                                style={{ color: theme.text }}
+                              >
+                                {item.skill.nameEn}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {item.skill.verificationStatus === "verified" && (
+                                  <ShieldCheck
+                                    className={isDense ? "w-3 h-3" : "w-3.5 h-3.5"}
+                                    style={{ color: theme.primaryDeep }}
+                                  />
+                                )}
+                                {item.isHighlighted && (
+                                  <Star
+                                    className={isDense ? "w-3 h-3" : "w-3.5 h-3.5"}
+                                    fill="#F59E0B"
+                                    color="#D97706"
+                                  />
+                                )}
+                              </div>
                             </div>
-                          </div>
 
-                          {desc && (
-                            <p
-                              className="text-[11px] leading-snug line-clamp-2"
-                              style={{ color: theme.textMuted }}
-                            >
-                              {desc}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
+                            {desc && (
+                              <p
+                                className={`${
+                                  isDense
+                                    ? "text-[10px] leading-tight line-clamp-1"
+                                    : isMedium
+                                    ? "text-[10.5px] leading-snug line-clamp-1"
+                                    : "text-[11px] leading-snug line-clamp-2"
+                                }`}
+                                style={{ color: theme.textMuted }}
+                              >
+                                {desc}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         </OverlayTransitionWrapper>
