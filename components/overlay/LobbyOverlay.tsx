@@ -7,16 +7,32 @@ import {
 } from "@/lib/overlayLayout";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
 import { resolveOverlayAnimation } from "@/lib/animations";
-import { Trophy, Sparkles } from "lucide-react";
+import { Trophy, Sparkles, Radio, Lock, AlertCircle } from "lucide-react";
 
 interface LobbyOverlayProps {
   data: OverlayData;
+}
+
+function chooseBalancedColumns(count: number): number {
+  if (count <= 1) return 1;
+  if (count <= 3) return count;
+  if (count === 4) return 4;
+  if (count <= 6) return 3;
+  if (count <= 8) return 4;
+  if (count <= 9) return 3;
+  if (count <= 12) return 4;
+  if (count <= 15) return 5;
+  return 6;
 }
 
 export function LobbyOverlay({ data }: LobbyOverlayProps) {
   const match = data.currentMatch;
   const tournament = data.tournament;
   const theme = resolveThemeTokens(data.overlayThemePreset, data.overlayCustomTheme);
+  const confirmedRoom = data.confirmedRoom ?? null;
+  const roomRacers = confirmedRoom
+    ? confirmedRoom.participants.filter((p) => !p.isSpectator)
+    : [];
 
   const viewportClass =
     data.canvasPreset === "720p"
@@ -27,7 +43,7 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
 
   const is720p = data.canvasPreset === "720p";
 
-  if (!match) {
+  if (!match && roomRacers.length === 0) {
     return (
       <div
         className={`${viewportClass} flex items-center justify-center select-none`}
@@ -42,10 +58,10 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
         >
           <Trophy className="w-10 h-10 mx-auto mb-2.5 text-amber-300" />
           <h2 className="text-lg font-black font-display text-white">
-            No Match Published Yet
+            No Match or Confirmed Room Yet
           </h2>
           <p className="text-xs mt-1.5 text-white/60">
-            Select and publish a match in Match Control to display the lineup here.
+            Confirm a detected Mejichan room or publish a match in Race Control to display the lobby roster.
           </p>
         </div>
       </div>
@@ -56,16 +72,58 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
   const showTrack = data.showTrackInfo ?? true;
   const showRoster = data.showRosterPanel ?? true;
   const effectiveMode = resolveEffectiveDisplayMode(data);
-  const { participants, teams } = extractMatchParticipants(data);
+  const { participants, teams } = match
+    ? extractMatchParticipants(data)
+    : { participants: [], teams: [] };
   const anim = resolveOverlayAnimation(
     data,
     effectiveMode === "individual" ? "individual" : "lobby"
   );
 
-  const matchHeading =
-    match.title || `${match.group.name} Match ${match.matchNumber}`;
+  const matchHeading = match
+    ? match.title || `${match.group.name} Match ${match.matchNumber}`
+    : confirmedRoom?.roomName || `Room #${confirmedRoom?.roomId}`;
 
   const visibleTeams = teams.filter((t) => t.participants.length > 0);
+  const useMejichanRoster = roomRacers.length > 0;
+
+  // Build flat Uma entries from confirmed Mejichan room roster, enriched with tournament teams/portraits when matched
+  const manualByPlayerName = new Map(
+    participants.map((p) => [p.playerName.trim().toLowerCase(), p]),
+  );
+  const detectedCards = useMejichanRoster
+    ? roomRacers.flatMap((rp) => {
+        const matched = manualByPlayerName.get(rp.name.trim().toLowerCase()) ?? null;
+        if (rp.trainedCharas.length === 0) {
+          return [
+            {
+              key: `${rp.viewerId}-empty`,
+              playerName: rp.name,
+              viewerId: rp.viewerId,
+              charaName: matched?.uma?.characterName || "Uma Pending",
+              outfitName: matched?.uma?.outfitName || null,
+              portraitUrl: matched?.uma?.avatarImg || null,
+              teamName: matched?.teamName || null,
+              teamColor: matched?.teamColor || theme.primaryDeep,
+              rankScore: null as number | null,
+              mapped: Boolean(matched),
+            },
+          ];
+        }
+        return rp.trainedCharas.map((tc, i) => ({
+          key: `${rp.viewerId}-${tc.trainedCharaId ?? tc.cardId ?? i}`,
+          playerName: rp.name,
+          viewerId: rp.viewerId,
+          charaName: tc.name || matched?.uma?.characterName || (tc.cardId ? `Card #${tc.cardId}` : "Unknown Uma"),
+          outfitName: matched?.uma?.outfitName || (tc.cardId ? `Card ${tc.cardId}` : null),
+          portraitUrl: matched?.uma?.avatarImg || null,
+          teamName: matched?.teamName || null,
+          teamColor: matched?.teamColor || theme.primaryDeep,
+          rankScore: tc.rankScore ?? null,
+          mapped: Boolean(matched),
+        }));
+      })
+    : [];
 
   return (
     <div
@@ -103,12 +161,37 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                   {tournament.name}
                 </span>
               )}
+              {confirmedRoom && (
+                <span
+                  className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5"
+                  style={{
+                    backgroundColor: confirmedRoom.rosterLocked
+                      ? "rgba(250, 204, 21, 0.16)"
+                      : "rgba(56, 189, 248, 0.16)",
+                    color: confirmedRoom.rosterLocked ? "#FDE68A" : "#7DD3FC",
+                    border: confirmedRoom.rosterLocked
+                      ? "1px solid rgba(250, 204, 21, 0.4)"
+                      : "1px solid rgba(56, 189, 248, 0.35)",
+                  }}
+                >
+                  {confirmedRoom.rosterLocked ? (
+                    <Lock className="w-3 h-3" />
+                  ) : (
+                    <Radio className="w-3 h-3" />
+                  )}
+                  ROOM #{confirmedRoom.roomId}
+                  {confirmedRoom.entryNum
+                    ? ` · ${confirmedRoom.currentEntryNum ?? roomRacers.length}/${confirmedRoom.entryNum}`
+                    : ` · ${roomRacers.length} PLAYERS`}
+                  {confirmedRoom.rosterLocked ? " · LOCKED" : ""}
+                </span>
+              )}
             </div>
           ) : (
             <div />
           )}
 
-          {showTrack && (
+          {showTrack && match && (
             <div className="flex items-center gap-4 shrink-0">
               {/* Warm Cream/Gold Race Type Pill */}
               <span
@@ -150,7 +233,95 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
       )}
 
       {/* MAIN BODY */}
-      {showRoster && effectiveMode === "team" && visibleTeams.length > 0 ? (
+      {showRoster && useMejichanRoster && detectedCards.length > 0 ? (
+        /* MEJICHAN AUTOMATIC ROOM ROSTER — dynamic balanced layout for 1..18 participants */
+        <div
+          className={`flex-1 min-h-0 flex flex-col justify-center ${
+            is720p ? "p-5" : "p-8"
+          }`}
+        >
+          <div
+            className="grid gap-4 w-full max-w-[1720px] mx-auto"
+            style={{
+              gridTemplateColumns: `repeat(${chooseBalancedColumns(detectedCards.length)}, minmax(0, 1fr))`,
+            }}
+          >
+            {detectedCards.map((card, idx) => (
+              <div
+                key={card.key}
+                className="uma-stagger-in relative rounded-2xl overflow-hidden flex flex-col items-center p-4"
+                style={
+                  {
+                    background: `linear-gradient(180deg, ${hexToRgba(
+                      card.teamColor,
+                      0.3,
+                    )} 0%, rgba(16, 14, 24, 0.96) 100%)`,
+                    border: "1px solid rgba(255,255,255,0.1)",
+                    "--uma-delay": `${idx * 35}ms`,
+                  } as React.CSSProperties
+                }
+              >
+                <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider mb-1">
+                  <span className="px-2 py-0.5 rounded bg-black/40 text-amber-300 font-mono">
+                    #{idx + 1}
+                  </span>
+                  {card.teamName ? (
+                    <span
+                      className="px-2 py-0.5 rounded-full text-white truncate max-w-[140px]"
+                      style={{ backgroundColor: hexToRgba(card.teamColor, 0.35) }}
+                    >
+                      {card.teamName}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 inline-flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3" />
+                      UNMAPPED
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  className={`relative flex items-center justify-center ${
+                    detectedCards.length <= 6 ? "w-32 h-32" : detectedCards.length <= 12 ? "w-24 h-24" : "w-20 h-20"
+                  }`}
+                >
+                  {card.portraitUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={card.portraitUrl}
+                      alt={card.charaName}
+                      className="w-full h-full object-contain drop-shadow-lg"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center">
+                      <Sparkles className="w-7 h-7 text-white/45" />
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className="-mt-2 px-3.5 py-1 rounded-full text-xs font-extrabold text-white truncate max-w-full"
+                  style={{
+                    backgroundColor: "rgba(10, 9, 15, 0.92)",
+                    border: "1px solid rgba(255,255,255,0.14)",
+                  }}
+                >
+                  {card.playerName}
+                </div>
+                <span className="mt-1.5 text-sm font-black font-display text-white truncate max-w-full">
+                  {card.charaName}
+                </span>
+                <div className="mt-0.5 flex items-center gap-2 text-[10px] font-bold text-white/55">
+                  {card.outfitName && <span className="truncate max-w-[130px]">{card.outfitName}</span>}
+                  {card.rankScore && (
+                    <span className="font-mono text-amber-300/85">★ {card.rankScore}</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : showRoster && effectiveMode === "team" && visibleTeams.length > 0 ? (
         /* SLANTED FULL-BLEED VS TEAM PANELS (Reference 1) */
         <div className="relative flex-1 min-h-0 flex w-full overflow-hidden">
           {visibleTeams.map((team, tIdx) => {

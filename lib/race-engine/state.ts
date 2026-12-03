@@ -1,5 +1,7 @@
 import type {
   RaceDetectedSchema,
+  RoomParticipant,
+  RoomSnapshot,
   RunnerFrame,
   RunnerIdentity,
   TelemetryMessage,
@@ -31,6 +33,16 @@ export type RaceStatus =
 export type RaceEventKind =
   | "bridge_connected"
   | "bridge_lost"
+  | "room_detected"
+  | "room_changed"
+  | "room_participant_joined"
+  | "room_participant_left"
+  | "room_roster_changed"
+  | "spectator_detected"
+  | "room_confirmed"
+  | "room_cancelled"
+  | "room_disconnected"
+  | "race_roster_locked"
   | "race_detected"
   | "mapping_confirmed"
   | "race_started"
@@ -44,6 +56,36 @@ export type RaceEventKind =
   | "validation_required"
   | "duplicate_ignored"
   | "out_of_order_ignored";
+
+export type RoomConfirmationStatus = "PENDING_CONFIRMATION" | "CONFIRMED" | "CANCELLED";
+
+export interface DetectedRoomState {
+  roomId: string;
+  roomName: string | null;
+  hostViewerId: number | null;
+  raceInstanceId: number | null;
+  season: number | null;
+  weather: number | null;
+  groundCondition: number | null;
+  entryNum: number | null;
+  currentEntryNum: number | null;
+  isAllowWatching: boolean | null;
+  roomStatus: number | null;
+  localViewerId: number | null;
+  localJoinType: number | null;
+  isLocalSpectator: boolean;
+  participants: RoomParticipant[];
+  detectedAtMs: number;
+  updatedAtMs: number;
+  confirmationStatus: RoomConfirmationStatus;
+  associatedMatchId: string | null;
+  confirmedBy: string | null;
+  confirmedAtMs: number | null;
+  /** Once a race starts/is detected, the race roster snapshot is frozen. */
+  rosterLocked: boolean;
+  lockedRoster: RoomParticipant[] | null;
+  rosterLockedAtMs: number | null;
+}
 
 export interface TimelineEvent {
   kind: RaceEventKind;
@@ -59,6 +101,7 @@ export interface RunnerState {
   finished: boolean;
   finishSeq: number | null;
   curOrderAtFinish: number | null;
+  finishOrder: number | null;
   usedSkillIds: number[];
 }
 
@@ -68,6 +111,10 @@ export interface RaceSessionState {
   simulated: boolean;
   source: TelemetrySource | null;
   sessionId: string | null;
+  /** Detected Room Match + Spectator state (strictly requires operator confirmation before publish). */
+  room: DetectedRoomState | null;
+  /** IL2CPP fields the plugin honestly reported as unavailable on this build. */
+  unavailableFields: string[];
   raceKey: string | null;
   courseDistance: number | null;
   runners: Record<number, RunnerState>;
@@ -76,7 +123,7 @@ export interface RaceSessionState {
   lastMessageAtMs: number | null;
   stale: boolean;
   finishCounter: number;
-  /** Game-provided order, if any. UNRESOLVED validity, always needs operator confirmation. */
+  /** Game-provided order, if any. Always needs operator confirmation before becoming official. */
   reportedFinishOrder: number[] | null;
   counters: { duplicates: number; outOfOrder: number; gaps: number; rejected: number };
   timeline: TimelineEvent[];
@@ -90,6 +137,8 @@ export function initialState(): RaceSessionState {
     simulated: false,
     source: null,
     sessionId: null,
+    room: null,
+    unavailableFields: [],
     raceKey: null,
     courseDistance: null,
     runners: {},
@@ -108,6 +157,10 @@ export type EngineEvent =
   | { type: "telemetry"; message: TelemetryMessage; receivedAtMs: number }
   | { type: "bridge_lost"; atMs: number }
   | { type: "tick"; nowMs: number; staleAfterMs: number }
+  | { type: "operator_confirm_room"; atMs: number; matchId: string; actor: string }
+  | { type: "operator_cancel_room"; atMs: number; actor: string }
+  | { type: "operator_reassign_room"; atMs: number; matchId: string; actor: string }
+  | { type: "operator_retry_room_detection"; atMs: number }
   | { type: "operator_confirm_mapping"; atMs: number }
   | { type: "operator_start_monitoring"; atMs: number }
   | { type: "operator_mark_countdown"; atMs: number }
@@ -122,6 +175,48 @@ function log(state: RaceSessionState, e: TimelineEvent): RaceSessionState {
   return { ...state, timeline };
 }
 
+function cloneParticipants(list: RoomParticipant[]): RoomParticipant[] {
+  return list.map((p) => ({
+    ...p,
+    trainedCharas: p.trainedCharas.map((tc) => ({ ...tc })),
+  }));
+}
+
+function toDetectedRoom(
+  snap: RoomSnapshot,
+  nowMs: number,
+  prev: DetectedRoomState | null,
+): DetectedRoomState {
+  const sameRoom = prev !== null && prev.roomId === snap.roomId;
+  return {
+    roomId: snap.roomId,
+    roomName: snap.roomName ?? null,
+    hostViewerId: snap.hostViewerId ?? null,
+    raceInstanceId: snap.raceInstanceId ?? null,
+    season: snap.season ?? null,
+    weather: snap.weather ?? null,
+    groundCondition: snap.groundCondition ?? null,
+    entryNum: snap.entryNum ?? null,
+    currentEntryNum: snap.currentEntryNum ?? null,
+    isAllowWatching: snap.isAllowWatching ?? null,
+    roomStatus: snap.status ?? null,
+    localViewerId: snap.localViewerId ?? null,
+    localJoinType: snap.localJoinType ?? null,
+    isLocalSpectator: snap.isLocalSpectator,
+    participants: cloneParticipants(snap.participants),
+    detectedAtMs: sameRoom ? prev.detectedAtMs : nowMs,
+    updatedAtMs: nowMs,
+    // Guardrail: a different roomId ALWAYS resets confirmation so we never attach to the wrong match.
+    confirmationStatus: sameRoom ? prev.confirmationStatus : "PENDING_CONFIRMATION",
+    associatedMatchId: sameRoom ? prev.associatedMatchId : null,
+    confirmedBy: sameRoom ? prev.confirmedBy : null,
+    confirmedAtMs: sameRoom ? prev.confirmedAtMs : null,
+    rosterLocked: sameRoom ? prev.rosterLocked : false,
+    lockedRoster: sameRoom ? prev.lockedRoster : null,
+    rosterLockedAtMs: sameRoom ? prev.rosterLockedAtMs : null,
+  };
+}
+
 function runnersFrom(
   msg: z.infer<typeof RaceDetectedSchema>,
 ): Record<number, RunnerState> {
@@ -133,6 +228,7 @@ function runnersFrom(
       finished: false,
       finishSeq: null,
       curOrderAtFinish: null,
+      finishOrder: null,
       usedSkillIds: [],
     };
   }
@@ -218,19 +314,131 @@ function handleTelemetry(
 
   switch (message.type) {
     case "heartbeat": {
+      next = { ...next, unavailableFields: [...message.unavailableFields] };
       if (next.status === "WAITING_FOR_GAME") {
         next = log({ ...next, status: "GAME_CONNECTED" }, { kind: "bridge_connected", atMs: receivedAtMs });
       }
       return next;
     }
 
+    case "room_detected": {
+      if (next.status === "WAITING_FOR_GAME") {
+        next = log({ ...next, status: "GAME_CONNECTED" }, { kind: "bridge_connected", atMs: receivedAtMs });
+      }
+      const prevRoom = next.room;
+      const changed = prevRoom !== null && prevRoom.roomId !== message.room.roomId;
+      const room = toDetectedRoom(message.room, receivedAtMs, prevRoom);
+      next = { ...next, room };
+      next = log(next, {
+        kind: changed ? "room_changed" : "room_detected",
+        atMs: receivedAtMs,
+        detail: `Room #${room.roomId} (${room.participants.length} users)`,
+      });
+      if (room.isLocalSpectator) {
+        next = log(next, {
+          kind: "spectator_detected",
+          atMs: receivedAtMs,
+          detail: `Room #${room.roomId} (joinType=${room.localJoinType ?? "unknown"})`,
+        });
+      }
+      return next;
+    }
+
+    case "room_updated": {
+      if (next.status === "WAITING_FOR_GAME") {
+        next = log({ ...next, status: "GAME_CONNECTED" }, { kind: "bridge_connected", atMs: receivedAtMs });
+      }
+      const prevRoom = next.room;
+      const room = toDetectedRoom(message.room, receivedAtMs, prevRoom);
+      next = { ...next, room };
+
+      if (!prevRoom || prevRoom.roomId !== room.roomId) {
+        next = log(next, {
+          kind: prevRoom ? "room_changed" : "room_detected",
+          atMs: receivedAtMs,
+          detail: `Room #${room.roomId} (${room.participants.length} users)`,
+        });
+      } else {
+        const prevByViewer = new Map(prevRoom.participants.map((p) => [p.viewerId, p]));
+        const nextByViewer = new Map(room.participants.map((p) => [p.viewerId, p]));
+
+        for (const p of room.participants) {
+          if (!prevByViewer.has(p.viewerId)) {
+            next = log(next, {
+              kind: "room_participant_joined",
+              atMs: receivedAtMs,
+              detail: p.name,
+            });
+          } else {
+            const old = prevByViewer.get(p.viewerId)!;
+            if (JSON.stringify(old.trainedCharas) !== JSON.stringify(p.trainedCharas)) {
+              next = log(next, {
+                kind: "room_roster_changed",
+                atMs: receivedAtMs,
+                detail: `${p.name} updated Uma roster`,
+              });
+            }
+          }
+        }
+        for (const old of prevRoom.participants) {
+          if (!nextByViewer.has(old.viewerId)) {
+            next = log(next, {
+              kind: "room_participant_left",
+              atMs: receivedAtMs,
+              detail: old.name,
+            });
+          }
+        }
+      }
+
+      if (room.isLocalSpectator && (!prevRoom || !prevRoom.isLocalSpectator)) {
+        next = log(next, {
+          kind: "spectator_detected",
+          atMs: receivedAtMs,
+          detail: `Room #${room.roomId}`,
+        });
+      }
+      return next;
+    }
+
+    case "room_left": {
+      if (!next.room || next.room.roomId !== message.roomId) return next;
+      // Do not wipe a locked race roster mid-race; only clear room once race is not active.
+      if (ACTIVE.includes(next.status) && next.room.rosterLocked) {
+        return log(next, {
+          kind: "room_disconnected",
+          atMs: receivedAtMs,
+          detail: `Room #${message.roomId} left during active race (locked roster preserved)`,
+        });
+      }
+      next = { ...next, room: null };
+      return log(next, {
+        kind: "room_disconnected",
+        atMs: receivedAtMs,
+        detail: `Room #${message.roomId}`,
+      });
+    }
+
     case "race_detected": {
       // Ignore re-announcements of the race already being tracked.
       if (next.raceKey === message.raceKey && next.status !== "GAME_CONNECTED") return next;
+      // Preserve immutable race roster snapshot once race begins.
+      let room = next.room;
+      let lockedJustNow = false;
+      if (room && !room.rosterLocked) {
+        room = {
+          ...room,
+          rosterLocked: true,
+          lockedRoster: cloneParticipants(room.participants),
+          rosterLockedAtMs: receivedAtMs,
+        };
+        lockedJustNow = true;
+      }
       // Mapping gate -> participant is always confirmed explicitly by the operator,
       // because game identity (gate/name) is not a stable key across races.
       next = {
         ...next,
+        room,
         raceKey: message.raceKey,
         courseDistance: message.courseDistance ?? null,
         runners: runnersFrom(message),
@@ -239,6 +447,13 @@ function handleTelemetry(
         reportedFinishOrder: null,
         status: "MAPPING_REQUIRED",
       };
+      if (lockedJustNow) {
+        next = log(next, {
+          kind: "race_roster_locked",
+          atMs: receivedAtMs,
+          detail: `Locked ${room!.lockedRoster?.length ?? 0} participants from Room #${room!.roomId}`,
+        });
+      }
       return log(next, {
         kind: "race_detected",
         atMs: receivedAtMs,
@@ -253,7 +468,11 @@ function handleTelemetry(
       for (const f of message.runners) {
         const cur = runners[f.gate];
         if (!cur) continue; // unknown gate: ignore, never invent a runner
-        runners[f.gate] = { ...cur, frame: { ...cur.frame, ...f } };
+        runners[f.gate] = {
+          ...cur,
+          frame: { ...cur.frame, ...f },
+          finishOrder: f.finishOrder ?? cur.finishOrder,
+        };
       }
       next = { ...next, runners };
       if (next.status === "READY" || next.status === "COUNTDOWN") {
@@ -306,6 +525,7 @@ function handleTelemetry(
             finished: true,
             finishSeq: finishCounter,
             curOrderAtFinish: message.curOrder ?? null,
+            finishOrder: message.finishOrder ?? cur.finishOrder,
           },
         },
       };
@@ -315,9 +535,25 @@ function handleTelemetry(
 
     case "race_ended": {
       if (message.raceKey !== next.raceKey) return next;
+      let reportedFinishOrder: number[] | null = message.finishOrder ?? null;
+      if (!reportedFinishOrder) {
+        const allRunners = Object.values(next.runners);
+        const withFinishOrder = allRunners.filter(
+          (r) => typeof r.finishOrder === "number" && r.finishOrder >= 1,
+        );
+        if (allRunners.length > 0 && withFinishOrder.length === allRunners.length) {
+          const uniqueRanks = new Set(withFinishOrder.map((r) => r.finishOrder!));
+          if (uniqueRanks.size === allRunners.length) {
+            reportedFinishOrder = withFinishOrder
+              .slice()
+              .sort((a, b) => a.finishOrder! - b.finishOrder!)
+              .map((r) => r.identity.gate);
+          }
+        }
+      }
       next = {
         ...next,
-        reportedFinishOrder: message.finishOrder ?? null,
+        reportedFinishOrder,
         status: "COMPLETED",
       };
       return log(next, { kind: "race_completed", atMs: receivedAtMs });
@@ -342,6 +578,63 @@ export function applyEvent(state: RaceSessionState, event: EngineEvent): RaceSes
         return log({ ...state, stale: true }, { kind: "telemetry_stale", atMs: event.nowMs });
       }
       return state;
+    }
+
+    case "operator_confirm_room": {
+      if (!state.room) return state;
+      const room: DetectedRoomState = {
+        ...state.room,
+        confirmationStatus: "CONFIRMED",
+        associatedMatchId: event.matchId,
+        confirmedBy: event.actor,
+        confirmedAtMs: event.atMs,
+      };
+      return log(
+        { ...state, room },
+        {
+          kind: "room_confirmed",
+          atMs: event.atMs,
+          detail: `Room #${room.roomId} confirmed for match ${event.matchId}`,
+        },
+      );
+    }
+
+    case "operator_cancel_room": {
+      if (!state.room) return state;
+      const room: DetectedRoomState = {
+        ...state.room,
+        confirmationStatus: "CANCELLED",
+        associatedMatchId: null,
+        confirmedBy: null,
+        confirmedAtMs: null,
+      };
+      return log(
+        { ...state, room },
+        { kind: "room_cancelled", atMs: event.atMs, detail: `Room #${room.roomId} cancelled by ${event.actor}` },
+      );
+    }
+
+    case "operator_reassign_room": {
+      if (!state.room) return state;
+      const room: DetectedRoomState = {
+        ...state.room,
+        confirmationStatus: "CONFIRMED",
+        associatedMatchId: event.matchId,
+        confirmedBy: event.actor,
+        confirmedAtMs: event.atMs,
+      };
+      return log(
+        { ...state, room },
+        {
+          kind: "room_confirmed",
+          atMs: event.atMs,
+          detail: `Room #${room.roomId} reassigned to match ${event.matchId}`,
+        },
+      );
+    }
+
+    case "operator_retry_room_detection": {
+      return { ...state, room: null };
     }
 
     case "operator_confirm_mapping": {

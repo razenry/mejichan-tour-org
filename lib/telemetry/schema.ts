@@ -14,7 +14,7 @@ import { z } from "zod";
 export const TELEMETRY_SCHEMA_VERSION = 1 as const;
 
 export const MAX_RUNNERS = 18;
-export const MAX_MESSAGE_BYTES = 64 * 1024;
+export const MAX_MESSAGE_BYTES = 128 * 1024;
 
 const gate = z.number().int().min(1).max(MAX_RUNNERS);
 const shortText = z.string().trim().min(1).max(80);
@@ -23,12 +23,62 @@ const finiteNumber = z.number().finite();
 export const RacePhaseSchema = z.enum(["start", "middle", "end", "last"]);
 export type RacePhase = z.infer<typeof RacePhaseSchema>;
 
+export const RoomTrainedCharaSchema = z.object({
+  trainedCharaId: z.number().int().nullable().optional(),
+  cardId: z.number().int().nullable().optional(),
+  name: z.string().max(120).nullable().optional(),
+  runningStyle: z.number().int().nullable().optional(),
+  speed: z.number().int().nullable().optional(),
+  stamina: z.number().int().nullable().optional(),
+  power: z.number().int().nullable().optional(),
+  guts: z.number().int().nullable().optional(),
+  wiz: z.number().int().nullable().optional(),
+  rankScore: z.number().int().nullable().optional(),
+  rarity: z.number().int().nullable().optional(),
+  joinType: z.number().int().nullable().optional(),
+  memberId: z.number().int().nullable().optional(),
+});
+export type RoomTrainedChara = z.infer<typeof RoomTrainedCharaSchema>;
+
+export const RoomParticipantSchema = z.object({
+  viewerId: z.number().int(),
+  name: z.string().max(120),
+  leaderCharaId: z.number().int().nullable().optional(),
+  leaderCharaDressId: z.number().int().nullable().optional(),
+  joinType: z.number().int().nullable().optional(),
+  isSpectator: z.boolean(),
+  trainedCharas: z.array(RoomTrainedCharaSchema).max(MAX_RUNNERS).default([]),
+});
+export type RoomParticipant = z.infer<typeof RoomParticipantSchema>;
+
+export const RoomSnapshotSchema = z.object({
+  roomId: z.string().min(1).max(64),
+  roomName: z.string().max(160).nullable().optional(),
+  hostViewerId: z.number().int().nullable().optional(),
+  raceInstanceId: z.number().int().nullable().optional(),
+  season: z.number().int().nullable().optional(),
+  weather: z.number().int().nullable().optional(),
+  groundCondition: z.number().int().nullable().optional(),
+  entryNum: z.number().int().nullable().optional(),
+  currentEntryNum: z.number().int().nullable().optional(),
+  isAllowWatching: z.boolean().nullable().optional(),
+  status: z.number().int().nullable().optional(),
+  localViewerId: z.number().int().nullable().optional(),
+  localJoinType: z.number().int().nullable().optional(),
+  isLocalSpectator: z.boolean(),
+  participants: z.array(RoomParticipantSchema).max(64).default([]),
+});
+export type RoomSnapshot = z.infer<typeof RoomSnapshotSchema>;
+
 export const RunnerIdentitySchema = z.object({
   gate,
   charaName: shortText,
   trainerName: shortText.optional(),
-  // Numeric ids are UNRESOLVED in the game; kept optional so a future plugin can supply them.
+  // Verified on Gallop.HorseData in global-metadata.dat v31; runtime values still optional.
   charaId: z.number().int().positive().optional(),
+  viewerId: z.number().int().positive().optional(),
+  cardId: z.number().int().positive().optional(),
+  trainedCharaId: z.number().int().positive().optional(),
 });
 export type RunnerIdentity = z.infer<typeof RunnerIdentitySchema>;
 
@@ -41,6 +91,7 @@ export const RunnerFrameSchema = z.object({
   phase: RacePhaseSchema.optional(),
   curOrder: z.number().int().min(1).max(MAX_RUNNERS).optional(),
   finished: z.boolean().optional(),
+  finishOrder: z.number().int().min(1).max(MAX_RUNNERS).optional(),
 });
 export type RunnerFrame = z.infer<typeof RunnerFrameSchema>;
 
@@ -66,10 +117,29 @@ export const HeartbeatSchema = z.object({
   unavailableFields: z.array(z.string().max(60)).max(64).default([]),
 });
 
+export const RoomDetectedSchema = z.object({
+  ...envelope,
+  type: z.literal("room_detected"),
+  room: RoomSnapshotSchema,
+});
+
+export const RoomUpdatedSchema = z.object({
+  ...envelope,
+  type: z.literal("room_updated"),
+  room: RoomSnapshotSchema,
+});
+
+export const RoomLeftSchema = z.object({
+  ...envelope,
+  type: z.literal("room_left"),
+  roomId: z.string().min(1).max(64),
+});
+
 export const RaceDetectedSchema = z.object({
   ...envelope,
   type: z.literal("race_detected"),
   raceKey: z.string().min(1).max(64),
+  roomId: z.string().min(1).max(64).optional(),
   courseDistance: finiteNumber.positive().optional(),
   runners: z.array(RunnerIdentitySchema).min(1).max(MAX_RUNNERS),
 });
@@ -96,18 +166,23 @@ export const RunnerFinishedSchema = z.object({
   gate,
   // Live rank at the instant the finish was observed (heuristic input, not a result).
   curOrder: z.number().int().min(1).max(MAX_RUNNERS).optional(),
+  // Game-reported finish order read from Gallop.HorseData.FinishOrder when available.
+  finishOrder: z.number().int().min(1).max(MAX_RUNNERS).optional(),
 });
 
 export const RaceEndedSchema = z.object({
   ...envelope,
   type: z.literal("race_ended"),
   raceKey: z.string().min(1).max(64),
-  // Optional game-provided order: gate numbers, first place first. UNRESOLVED in live races.
+  // Optional game-provided order: gate numbers, first place first.
   finishOrder: z.array(gate).max(MAX_RUNNERS).optional(),
 });
 
 export const TelemetryMessageSchema = z.discriminatedUnion("type", [
   HeartbeatSchema,
+  RoomDetectedSchema,
+  RoomUpdatedSchema,
+  RoomLeftSchema,
   RaceDetectedSchema,
   FrameSchema,
   SkillUsedSchema,

@@ -4,22 +4,31 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useTournaments } from "@/lib/useTournaments";
 import { DashboardSkeleton, ErrorState } from "@/components/ui/Skeleton";
+import type { BigThreeSlot, OperatorWorkflowStatus, PresentationMode, PreRaceBigThreeState } from "@/lib/race-engine/presentation";
+import type { ScoringRules } from "@/lib/race-engine/results";
+import type { DetectedRoomState } from "@/lib/race-engine/state";
 import {
   Activity,
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Award,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Clock,
+  Crown,
   Edit3,
+  ExternalLink,
+  Eye,
   Link2,
   Lock,
+  Monitor,
   Radio,
   RefreshCw,
   RotateCcw,
+  Settings2,
   ShieldAlert,
+  Shuffle,
   Sparkles,
   Trophy,
   Wifi,
@@ -35,7 +44,9 @@ interface MatchParticipantDTO {
   player: { id: string; name: string };
   team: { id: string; name: string; color: string };
   uma?: {
-    character?: { nameEn: string; nameJp: string };
+    runningStyle?: string | null;
+    character?: { nameEn: string; nameJp: string; thumbImg?: string | null; detailImg?: string | null };
+    outfit?: { outfitName?: string | null; titleEn?: string | null; renderImg?: string | null; thumbImg?: string | null } | null;
   } | null;
 }
 
@@ -64,10 +75,18 @@ interface TournamentDTO {
 interface RaceSnapshotDTO {
   tournamentId: string;
   matchId: string | null;
+  presentationMode: PresentationMode;
+  preRaceBigThree: PreRaceBigThreeState | null;
+  idleAnnouncement: string | null;
+  idleShowStandings: boolean;
+  scoringRules: ScoringRules;
+  workflow: OperatorWorkflowStatus;
   state: {
     status: string;
     simulated: boolean;
     sessionId: string | null;
+    room: DetectedRoomState | null;
+    unavailableFields: string[];
     raceKey: string | null;
     courseDistance: number | null;
     mappingConfirmed: boolean;
@@ -79,7 +98,7 @@ interface RaceSnapshotDTO {
     runners: Record<
       number,
       {
-        identity: { gate: number; charaName: string; trainerName?: string };
+        identity: { gate: number; charaName: string; trainerName?: string; charaId?: number; viewerId?: number };
         frame: {
           distance?: number;
           speed?: number;
@@ -87,9 +106,11 @@ interface RaceSnapshotDTO {
           maxHp?: number;
           phase?: string;
           curOrder?: number;
+          finishOrder?: number;
         } | null;
         finished: boolean;
         finishSeq: number | null;
+        finishOrder: number | null;
         usedSkillIds: number[];
       }
     >;
@@ -120,6 +141,7 @@ interface RaceSnapshotDTO {
     origin: string;
     confirmedBy: string;
     confirmedAtMs: number;
+    appliedScoringSnapshot?: ScoringRules;
     placements: Array<{ participantId: string; rank: number; points: number }>;
   } | null;
   corrections: Array<{
@@ -131,6 +153,17 @@ interface RaceSnapshotDTO {
     createdAt: string;
   }>;
 }
+
+const SCENE_BUTTONS: Array<{ mode: PresentationMode; label: string; short: string }> = [
+  { mode: "idle", label: "Idle", short: "Standby" },
+  { mode: "lobby", label: "Lobby", short: "Roster" },
+  { mode: "pre_race_spotlight", label: "Pre-Race Big 3", short: "Featured" },
+  { mode: "live", label: "Live Race", short: "HUD" },
+  { mode: "result", label: "Official Result", short: "Table" },
+  { mode: "post_race_spotlight", label: "Post-Race Top 3", short: "Podium" },
+  { mode: "standings", label: "Standings", short: "Points" },
+  { mode: "next_match", label: "Next Match", short: "Intro" },
+];
 
 const STATUS_STYLE: Record<string, string> = {
   WAITING_FOR_GAME: "bg-zinc-800 text-zinc-300 border-zinc-700",
@@ -148,13 +181,24 @@ const STATUS_STYLE: Record<string, string> = {
 
 export default function RaceControlPage() {
   const { tournaments, loaded, error, refresh: refreshTournaments } = useTournaments<TournamentDTO>();
-  const typedTournaments = tournaments;
 
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>("");
   const [selectedMatchId, setSelectedMatchId] = useState<string>("");
+  const [roomMatchChoice, setRoomMatchChoice] = useState<string>("");
   const [snapshot, setSnapshot] = useState<RaceSnapshotDTO | null>(null);
   const [gateDraft, setGateDraft] = useState<Record<number, string>>({});
   const [orderDraft, setOrderDraft] = useState<string[]>([]);
+  const [bigThreeDraft, setBigThreeDraft] = useState<BigThreeSlot[]>([]);
+  const [idleAnnouncementDraft, setIdleAnnouncementDraft] = useState("");
+  const [idleShowStandingsDraft, setIdleShowStandingsDraft] = useState(true);
+
+  // Scoring rules editor state
+  const [scoringOpen, setScoringOpen] = useState(false);
+  const [pointsDraft, setPointsDraft] = useState<number[]>([10, 7, 5, 4, 3, 2, 1]);
+  const [defaultPtsDraft, setDefaultPtsDraft] = useState(0);
+  const [dnfPtsDraft, setDnfPtsDraft] = useState(0);
+  const [dqPtsDraft, setDqPtsDraft] = useState(0);
+
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionReason, setCorrectionReason] = useState("");
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
@@ -169,11 +213,11 @@ export default function RaceControlPage() {
 
   const activeTournament = useMemo(() => {
     return (
-      typedTournaments.find((t) => t.id === selectedTournamentId) ||
-      typedTournaments.find((t) => t.status === "Live") ||
-      typedTournaments[0]
+      tournaments.find((t) => t.id === selectedTournamentId) ||
+      tournaments.find((t) => t.status === "Live") ||
+      tournaments[0]
     );
-  }, [typedTournaments, selectedTournamentId]);
+  }, [tournaments, selectedTournamentId]);
 
   const allMatches = useMemo(() => {
     if (!activeTournament) return [];
@@ -186,6 +230,12 @@ export default function RaceControlPage() {
     const targetId = selectedMatchId || activeTournament?.overlaySettings?.currentMatchId;
     return allMatches.find((m) => m.id === targetId) || allMatches[0] || null;
   }, [allMatches, selectedMatchId, activeTournament]);
+
+  useEffect(() => {
+    if (activeMatch && !roomMatchChoice) {
+      setRoomMatchChoice(activeMatch.id);
+    }
+  }, [activeMatch, roomMatchChoice]);
 
   const participantsById = useMemo(() => {
     const map = new Map<string, MatchParticipantDTO>();
@@ -217,7 +267,7 @@ export default function RaceControlPage() {
         setSnapshot(json.data);
       }
     } catch {
-      // ignore transient poll error
+      // ignore transient error
     }
   }, [activeTournament, activeMatch]);
 
@@ -227,11 +277,10 @@ export default function RaceControlPage() {
 
   useEffect(() => {
     void fetchRaceSnapshot();
-    const t = setInterval(() => void fetchRaceSnapshot(), 1000);
+    const t = setInterval(() => void fetchRaceSnapshot(), 1500);
     return () => clearInterval(t);
   }, [fetchRaceSnapshot]);
 
-  // Subscribe to SSE updates for instant refresh
   useEffect(() => {
     if (!activeTournament) return;
     const sse = new EventSource(`/api/realtime?tournamentId=${activeTournament.id}`);
@@ -242,13 +291,34 @@ export default function RaceControlPage() {
           void fetchRaceSnapshot();
         }
       } catch {
-        // heartbeat
+        // ping
       }
     };
     return () => sse.close();
   }, [activeTournament, fetchRaceSnapshot]);
 
-  // Seed gate mapping draft from existing DB mappings or gateNumber suggestions
+  // Sync scoring rules & Idle config from server when version changes
+  useEffect(() => {
+    if (!snapshot) return;
+    setPointsDraft([...snapshot.scoringRules.pointsByRank]);
+    setDefaultPtsDraft(snapshot.scoringRules.defaultPoints ?? 0);
+    setDnfPtsDraft(snapshot.scoringRules.dnfPoints ?? 0);
+    setDqPtsDraft(snapshot.scoringRules.dqPoints ?? 0);
+  }, [snapshot?.scoringRules?.version, activeTournament?.id]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    setIdleAnnouncementDraft(snapshot.idleAnnouncement ?? "");
+    setIdleShowStandingsDraft(snapshot.idleShowStandings ?? true);
+  }, [snapshot?.idleAnnouncement, snapshot?.idleShowStandings, activeTournament?.id]);
+
+  useEffect(() => {
+    if (snapshot?.preRaceBigThree?.entries) {
+      setBigThreeDraft(snapshot.preRaceBigThree.entries);
+    }
+  }, [snapshot?.preRaceBigThree?.selectedAt]);
+
+  // Seed gate mapping draft
   useEffect(() => {
     if (!snapshot || !activeMatch) return;
     const nextDraft: Record<number, string> = {};
@@ -260,14 +330,22 @@ export default function RaceControlPage() {
       if (existingByGate.has(g)) {
         nextDraft[g] = existingByGate.get(g)!;
       } else {
+        const byTrainer = runner.identity.trainerName
+          ? participants.find(
+              (p) =>
+                p.player.name.trim().toLowerCase() ===
+                runner.identity.trainerName!.trim().toLowerCase(),
+            )
+          : undefined;
         const byGate = participants.find((p) => p.gateNumber === g);
-        if (byGate) nextDraft[g] = byGate.id;
+        if (byTrainer) nextDraft[g] = byTrainer.id;
+        else if (byGate) nextDraft[g] = byGate.id;
       }
     }
     setGateDraft(nextDraft);
   }, [snapshot?.state.raceKey, snapshot?.mappings.length, activeMatch?.id]);
 
-  // Seed placement order draft when provisional or official result updates
+  // Seed placement order draft
   useEffect(() => {
     if (!snapshot || !activeMatch) return;
     if (snapshot.officialResult) {
@@ -293,6 +371,82 @@ export default function RaceControlPage() {
     activeMatch?.id,
   ]);
 
+  // Build candidate pool for Pre-Race Big Three (preferring confirmed Mejichan room roster!)
+  const bigThreeCandidates = useMemo<Omit<BigThreeSlot, "slot">[]>(() => {
+    const room = snapshot?.state.room;
+    const matchParticipants = activeMatch?.participants ?? [];
+    const byPlayerName = new Map(
+      matchParticipants.map((p) => [p.player.name.trim().toLowerCase(), p]),
+    );
+
+    if (room && room.participants.length > 0) {
+      const activeList =
+        room.rosterLocked && room.lockedRoster ? room.lockedRoster : room.participants;
+      const racers = activeList.filter((p) => !p.isSpectator);
+      if (racers.length > 0) {
+        return racers.flatMap((rp) => {
+          const mp = byPlayerName.get(rp.name.trim().toLowerCase()) ?? null;
+          if (rp.trainedCharas.length === 0) {
+            return [
+              {
+                id: `room-${rp.viewerId}-0`,
+                charaName: mp?.uma?.character?.nameEn || "Uma Pending",
+                trainerName: rp.name,
+                teamName: mp?.team.name ?? null,
+                teamColor: mp?.team.color ?? null,
+                outfitName: mp?.uma?.outfit?.outfitName ?? null,
+                portraitUrl:
+                  mp?.uma?.outfit?.renderImg ||
+                  mp?.uma?.character?.detailImg ||
+                  mp?.uma?.character?.thumbImg ||
+                  null,
+                runningStyle: mp?.uma?.runningStyle ?? null,
+                source: "room_roster" as const,
+                viewerId: rp.viewerId,
+                participantId: mp?.id ?? null,
+              },
+            ];
+          }
+          return rp.trainedCharas.map((tc, idx) => ({
+            id: `room-${rp.viewerId}-${tc.trainedCharaId ?? tc.cardId ?? idx}`,
+            charaName: tc.name || mp?.uma?.character?.nameEn || `Card #${tc.cardId ?? idx + 1}`,
+            trainerName: rp.name,
+            teamName: mp?.team.name ?? null,
+            teamColor: mp?.team.color ?? null,
+            outfitName: mp?.uma?.outfit?.outfitName ?? (tc.cardId ? `Card ${tc.cardId}` : null),
+            portraitUrl:
+              mp?.uma?.outfit?.renderImg ||
+              mp?.uma?.character?.detailImg ||
+              mp?.uma?.character?.thumbImg ||
+              null,
+            runningStyle: mp?.uma?.runningStyle ?? null,
+            source: "room_roster" as const,
+            viewerId: rp.viewerId,
+            cardId: tc.cardId ?? null,
+            participantId: mp?.id ?? null,
+          }));
+        });
+      }
+    }
+
+    return matchParticipants.map((mp) => ({
+      id: `match-${mp.id}`,
+      charaName: mp.uma?.character?.nameEn || mp.uma?.character?.nameJp || mp.player.name,
+      trainerName: mp.player.name,
+      teamName: mp.team.name,
+      teamColor: mp.team.color,
+      outfitName: mp.uma?.outfit?.outfitName || mp.uma?.outfit?.titleEn || null,
+      portraitUrl:
+        mp.uma?.outfit?.renderImg ||
+        mp.uma?.character?.detailImg ||
+        mp.uma?.character?.thumbImg ||
+        null,
+      runningStyle: mp.uma?.runningStyle ?? null,
+      source: "match_roster" as const,
+      participantId: mp.id,
+    }));
+  }, [snapshot?.state.room, activeMatch]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -314,6 +468,11 @@ export default function RaceControlPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/session", { method: "DELETE" });
+    setAuthActor(null);
   };
 
   const runAction = async (payload: Record<string, unknown>, okMsg: string) => {
@@ -352,11 +511,12 @@ export default function RaceControlPage() {
         detectedCharaName: r.identity.charaName,
         detectedTrainerName: r.identity.trainerName ?? null,
         confidence: "confirmed" as const,
+        confirmed: true,
       }))
-      .filter((m) => Boolean(m.participantId));
+      .filter((m) => m.participantId);
 
-    if (mappings.length === 0) {
-      setFeedback({ kind: "err", msg: "Assign at least one gate to a participant first." });
+    if (mappings.length !== runners.length) {
+      setFeedback({ kind: "err", msg: "Assign every detected gate to a match participant first." });
       return;
     }
 
@@ -366,698 +526,1178 @@ export default function RaceControlPage() {
       const res = await fetch(`/api/race/${activeTournament.id}/mapping`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          matchId: activeMatch.id,
-          confirmSession: true,
-          mappings,
-        }),
+        body: JSON.stringify({ matchId: activeMatch.id, mappings }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setFeedback({ kind: "err", msg: json.error || "Failed to save mapping" });
-      } else {
-        setFeedback({ kind: "ok", msg: `Confirmed ${mappings.length} gate mappings` });
-        await fetchRaceSnapshot();
+        setFeedback({ kind: "err", msg: json.error || "Failed to save mappings" });
+        return;
       }
+      await runAction(
+        { action: "confirm_mapping", matchId: activeMatch.id },
+        "Gate mappings saved and confirmed (READY).",
+      );
     } finally {
       setBusy(false);
     }
   };
 
-  const publishScene = async (mode: "lobby" | "live" | "result" | "spotlight") => {
-    if (!activeTournament) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      await fetch(`/api/overlay/${activeTournament.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          overlayMode: mode,
-          currentMatchId: activeMatch?.id ?? null,
-        }),
-      });
-      setFeedback({ kind: "ok", msg: `OBS switched to ${mode.toUpperCase()}` });
-      await refreshTournaments();
-    } finally {
-      setBusy(false);
-    }
+  const toggleBigThreeCandidate = (cand: Omit<BigThreeSlot, "slot">) => {
+    setBigThreeDraft((prev) => {
+      const exists = prev.find((x) => x.id === cand.id);
+      if (exists) {
+        return prev
+          .filter((x) => x.id !== cand.id)
+          .map((item, idx) => ({ ...item, slot: (idx + 1) as 1 | 2 | 3 }));
+      }
+      if (prev.length >= 3) return prev;
+      return [...prev, { ...cand, slot: (prev.length + 1) as 1 | 2 | 3 }];
+    });
   };
 
-  const jumpToNextMatch = async () => {
-    if (!activeMatch || allMatches.length === 0) return;
-    const idx = allMatches.findIndex((m) => m.id === activeMatch.id);
-    const next = allMatches[idx + 1] || allMatches.find((m) => m.status !== "Completed");
-    if (!next) {
-      setFeedback({ kind: "err", msg: "No next match found in this tournament." });
-      return;
-    }
-    setSelectedMatchId(next.id);
-    await runAction({ action: "reset" }, `Switched to Match #${next.matchNumber}`);
-    if (activeTournament) {
-      await fetch(`/api/overlay/${activeTournament.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentMatchId: next.id, overlayMode: "lobby" }),
-      });
-      await refreshTournaments();
-    }
+  const randomizeBigThree = () => {
+    if (bigThreeCandidates.length === 0) return;
+    const pool = [...bigThreeCandidates].sort(() => Math.random() - 0.5).slice(0, 3);
+    setBigThreeDraft(pool.map((c, idx) => ({ ...c, slot: (idx + 1) as 1 | 2 | 3 })));
   };
 
   const moveOrder = (index: number, delta: -1 | 1) => {
     const target = index + delta;
     if (target < 0 || target >= orderDraft.length) return;
     const copy = [...orderDraft];
-    const [item] = copy.splice(index, 1);
-    copy.splice(target, 0, item);
+    [copy[index], copy[target]] = [copy[target], copy[index]];
     setOrderDraft(copy);
   };
 
-  if (!loaded && !activeTournament) {
+  const previewPointsForRank = (rank: number) =>
+    pointsDraft[rank - 1] ?? defaultPtsDraft;
+
+  if (!loaded) return <DashboardSkeleton />;
+  if (error) return <ErrorState message={error} onRetry={refreshTournaments} />;
+  if (!activeTournament) {
     return (
-      <AdminShell>
-        <DashboardSkeleton />
-      </AdminShell>
-    );
-  }
-  if (error && !activeTournament) {
-    return (
-      <AdminShell>
-        <ErrorState message={error} onRetry={refreshTournaments} />
-      </AdminShell>
+      <div className="p-10 text-center text-zinc-400">
+        Create a tournament first before opening Race Control.
+      </div>
     );
   }
 
-  const raceState = snapshot?.state;
-  const runnersList = raceState
-    ? Object.values(raceState.runners).sort((a, b) => a.identity.gate - b.identity.gate)
-    : [];
-  const standingByGate = new Map((snapshot?.standings ?? []).map((s) => [s.gate, s]));
-  const mappingByGate = new Map((snapshot?.mappings ?? []).map((m) => [m.gate, m]));
+  const room = snapshot?.state.room ?? null;
+  const raceStatus = snapshot?.state.status ?? "WAITING_FOR_GAME";
+  const runnersList = Object.values(snapshot?.state.runners ?? {}).sort(
+    (a, b) => a.identity.gate - b.identity.gate,
+  );
+  const currentMode = snapshot?.presentationMode ?? "idle";
 
   return (
     <AdminShell
       tournament={activeTournament}
       currentMatch={activeMatch}
-      overlayMode={activeTournament?.overlaySettings?.overlayMode}
+      overlayMode={currentMode}
     >
-      <div className="space-y-5">
-        {/* Top Control Bar: Tournament, Match, Auth, Next Match */}
-        <div className="p-4 rounded-xl bg-[#16080f] border border-[#3b1424] flex flex-wrap items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto space-y-5 pb-16">
+        {/* Top Operator Bar */}
+        <div className="rounded-2xl bg-[#12101A] border border-white/10 p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <div>
-              <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
-                Tournament
-              </label>
-              <select
-                value={activeTournament?.id ?? ""}
-                onChange={(e) => {
-                  setSelectedTournamentId(e.target.value);
-                  setSelectedMatchId("");
-                }}
-                className="px-3 py-1.5 rounded-lg bg-[#0d0408] border border-[#3b1424] text-sm text-white font-semibold"
-              >
-                {typedTournaments.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.status})
-                  </option>
-                ))}
-              </select>
+              <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-400">
+                Single-Operator Broadcast Deck
+              </div>
+              <h1 className="text-2xl font-black font-display text-white">
+                Tournament & Mejichan Control
+              </h1>
             </div>
 
-            <div>
-              <label className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1">
-                Active Match
-              </label>
-              <select
-                value={activeMatch?.id ?? ""}
-                onChange={(e) => setSelectedMatchId(e.target.value)}
-                className="px-3 py-1.5 rounded-lg bg-[#0d0408] border border-[#3b1424] text-sm text-white font-semibold"
-              >
-                {allMatches.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    #{m.matchNumber} · {m.groupName} · {m.trackName} {m.distance}m ({m.status})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              value={activeTournament.id}
+              onChange={(e) => {
+                setSelectedTournamentId(e.target.value);
+                setSelectedMatchId("");
+                setRoomMatchChoice("");
+              }}
+              className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-sm text-white"
+            >
+              {tournaments.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={activeMatch?.id ?? ""}
+              onChange={(e) => {
+                setSelectedMatchId(e.target.value);
+                setRoomMatchChoice(e.target.value);
+              }}
+              className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-sm text-white"
+            >
+              {allMatches.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.groupName} · M{m.matchNumber} {m.title ? `— ${m.title}` : ""} ({m.status})
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Simulated Telemetry Warning */}
-            {raceState?.simulated && (
-              <span className="px-2.5 py-1 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold tracking-wide">
-                SIMULATED TELEMETRY
-              </span>
-            )}
-
-            {/* Lifecycle Status Badge */}
             <span
-              className={`px-3 py-1 rounded-md border text-xs font-extrabold tracking-wider ${
-                STATUS_STYLE[raceState?.status ?? "WAITING_FOR_GAME"] ?? STATUS_STYLE.WAITING_FOR_GAME
+              className={`px-3 py-1 rounded-full text-xs font-extrabold border inline-flex items-center gap-1.5 ${
+                STATUS_STYLE[raceStatus] ?? STATUS_STYLE.WAITING_FOR_GAME
               }`}
             >
-              {raceState?.status ?? "WAITING_FOR_GAME"}
+              {raceStatus === "WAITING_FOR_GAME" || raceStatus === "DISCONNECTED" ? (
+                <WifiOff className="w-3.5 h-3.5" />
+              ) : (
+                <Wifi className="w-3.5 h-3.5" />
+              )}
+              {raceStatus}
             </span>
-
-            {/* Freshness */}
-            {raceState?.stale && (
-              <span className="px-2.5 py-1 rounded-md bg-red-500/20 border border-red-500/40 text-red-300 text-xs font-bold flex items-center gap-1">
-                <WifiOff className="w-3.5 h-3.5" /> STALE
+            {snapshot?.state.simulated && (
+              <span className="px-2.5 py-1 rounded-full text-xs font-black bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                SIMULATED
               </span>
             )}
-
-            <button
-              onClick={() => void runAction({ action: "check_stale" }, "Checked telemetry freshness")}
-              disabled={busy}
-              className="px-2.5 py-1.5 rounded-lg bg-[#1f0b15] hover:bg-[#2b101d] border border-[#3b1424] text-xs text-zinc-200 font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh
-            </button>
-
-            <button
-              onClick={() => void jumpToNextMatch()}
-              disabled={busy || allMatches.length < 2}
-              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold cursor-pointer disabled:opacity-40"
-            >
-              Next Match →
-            </button>
+            {snapshot?.state.stale && (
+              <span className="px-2.5 py-1 rounded-full text-xs font-black bg-red-500/20 text-red-300 border border-red-400/40">
+                TELEMETRY STALE
+              </span>
+            )}
+            {authActor ? (
+              <button
+                onClick={handleLogout}
+                className="px-3 py-1 rounded-lg text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
+              >
+                Operator: {authActor} (Sign Out)
+              </button>
+            ) : null}
           </div>
         </div>
 
-        {/* Operator Auth Bar (shown if unauthenticated) */}
+        {/* Operator Login Gate */}
         {authChecked && !authActor && (
           <form
             onSubmit={handleLogin}
-            className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3"
+            className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-5 flex flex-wrap items-end gap-3"
           >
-            <div className="flex items-center gap-2 text-xs text-amber-200 font-semibold">
-              <Lock className="w-4 h-4 text-amber-400" />
-              <span>Operator authentication required for mutations (mapping, confirm, correction).</span>
+            <div className="flex-1 min-w-[220px]">
+              <div className="text-sm font-black text-amber-300 flex items-center gap-2">
+                <Lock className="w-4 h-4" />
+                Operator Sign-In Required for Live Controls
+              </div>
+              <p className="text-xs text-zinc-300 mt-0.5">
+                Sign in with your configured operator password to confirm rooms, switch OBS scenes, and confirm official results.
+              </p>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={loginActor}
-                onChange={(e) => setLoginActor(e.target.value)}
-                placeholder="Operator name"
-                className="px-2.5 py-1 rounded bg-[#0d0408] border border-[#3b1424] text-xs text-white w-28"
-              />
-              <input
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="OPERATOR_PASSWORD"
-                className="px-2.5 py-1 rounded bg-[#0d0408] border border-[#3b1424] text-xs text-white w-44"
-              />
-              <button
-                type="submit"
-                disabled={busy}
-                className="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold cursor-pointer"
-              >
-                Sign In
-              </button>
-            </div>
+            <input
+              type="text"
+              value={loginActor}
+              onChange={(e) => setLoginActor(e.target.value)}
+              placeholder="Operator name"
+              className="px-3 py-2 rounded-lg bg-black/50 border border-white/15 text-sm text-white w-36"
+            />
+            <input
+              type="password"
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+              placeholder="Operator password"
+              className="px-3 py-2 rounded-lg bg-black/50 border border-white/15 text-sm text-white w-48"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-4 py-2 rounded-lg bg-amber-400 text-black font-black text-sm hover:bg-amber-300 disabled:opacity-50"
+            >
+              Sign In
+            </button>
           </form>
+        )}
+
+        {/* Contextual Workflow Guidance Strip */}
+        {snapshot?.workflow && (
+          <div className="rounded-2xl bg-[#12101A] border border-white/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/30">
+                {snapshot.workflow.stage.replaceAll("_", " ")}
+              </span>
+              <div>
+                <div className="text-sm font-bold text-white">{snapshot.workflow.headline}</div>
+                <div className="text-xs text-zinc-400">{snapshot.workflow.nextActionHint}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <a
+                href={`/overlay/${activeTournament.id}`}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white font-semibold inline-flex items-center gap-1.5 border border-white/10"
+              >
+                <Monitor className="w-3.5 h-3.5 text-amber-300" />
+                Open Master OBS Overlay
+                <ExternalLink className="w-3 h-3 opacity-60" />
+              </a>
+            </div>
+          </div>
         )}
 
         {/* Feedback Banner */}
         {feedback && (
           <div
-            className={`px-4 py-2.5 rounded-lg border text-xs font-semibold flex items-center justify-between ${
+            className={`px-4 py-3 rounded-xl text-sm font-semibold flex items-center justify-between ${
               feedback.kind === "ok"
-                ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
-                : "bg-red-500/15 border-red-500/30 text-red-300"
+                ? "bg-emerald-500/15 text-emerald-200 border border-emerald-500/30"
+                : "bg-red-500/15 text-red-200 border border-red-500/30"
             }`}
           >
             <span>{feedback.msg}</span>
-            <button onClick={() => setFeedback(null)} className="text-zinc-400 hover:text-white cursor-pointer">
+            <button onClick={() => setFeedback(null)} className="text-xs opacity-70 hover:opacity-100">
               Dismiss
             </button>
           </div>
         )}
 
-        {/* OBS Quick Scene Bar */}
-        <div className="p-3.5 rounded-xl bg-[#16080f] border border-[#3b1424] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-zinc-300">
-            <Radio className="w-4 h-4 text-amber-400" />
-            <span>OBS Broadcast Scene:</span>
-            <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 uppercase">
-              {activeTournament?.overlaySettings?.overlayMode ?? "lobby"}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(["lobby", "live", "result", "spotlight"] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => void publishScene(mode)}
-                disabled={busy}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase cursor-pointer border transition-colors ${
-                  activeTournament?.overlaySettings?.overlayMode === mode
-                    ? "bg-amber-500 text-black border-amber-400"
-                    : "bg-[#0d0408] text-zinc-300 border-[#3b1424] hover:border-amber-500/40"
-                }`}
-              >
-                {mode}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                if (confirm("Reset live race session? Historical official results are preserved.")) {
-                  void runAction({ action: "reset" }, "Live session reset");
-                }
-              }}
-              disabled={busy}
-              className="px-3 py-1.5 rounded-lg bg-[#1f0b15] hover:bg-red-950/50 border border-[#3b1424] text-xs text-zinc-300 hover:text-red-300 font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset Session
-            </button>
-            <button
-              onClick={() => {
-                const reason = prompt("Reason for marking race invalid:");
-                if (reason && reason.trim().length >= 3) {
-                  void runAction({ action: "invalidate", reason }, "Race marked INVALID");
-                }
-              }}
-              disabled={busy}
-              className="px-3 py-1.5 rounded-lg bg-[#1f0b15] hover:bg-red-950/50 border border-[#3b1424] text-xs text-red-300 font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <XCircle className="w-3.5 h-3.5" /> Mark Invalid
-            </button>
-          </div>
-        </div>
+        {/* HYBRID SPECTATOR / AUTOMATIC ROOM DETECTION PANEL */}
+        <section
+          className={`rounded-2xl p-5 border ${
+            room?.confirmationStatus === "PENDING_CONFIRMATION"
+              ? "bg-sky-500/10 border-sky-400/45 shadow-lg shadow-sky-500/10"
+              : "bg-[#12101A] border-white/10"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5">
+              <Eye className="w-5 h-5 text-sky-400" />
+              <div>
+                <h2 className="text-base font-black text-white">
+                  Mejichan Automatic Room & Spectator Detection
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Hybrid control: Mejichan reads room & roster live, but never publishes an unconfirmed room to OBS.
+                </p>
+              </div>
+            </div>
 
-        {/* Main 3-Column Operator Workspace */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left + Center (8 cols): Mapping + Live Telemetry Standings */}
-          <div className="lg:col-span-8 space-y-5">
-            {/* Gate -> Participant Mapping Panel */}
-            {runnersList.length > 0 && (
-              <div className="p-4 rounded-xl bg-[#16080f] border border-[#3b1424] space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Link2 className="w-4 h-4 text-amber-400" />
-                    <h2 className="text-sm font-black text-white uppercase tracking-wider">
-                      Gate → Participant Mapping ({runnersList.length} Runners)
-                    </h2>
-                  </div>
-                  <button
-                    onClick={() => void saveMappings()}
-                    disabled={busy}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                  >
-                    Confirm Mapping
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {runnersList.map((r) => {
-                    const g = r.identity.gate;
-                    return (
-                      <div
-                        key={g}
-                        className="p-2.5 rounded-lg bg-[#0d0408] border border-[#2d0f1d] flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[11px] font-mono font-bold">
-                              G{g}
-                            </span>
-                            <span className="text-xs font-bold text-white truncate">
-                              {r.identity.charaName}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-zinc-400 truncate">
-                            Trainer: {r.identity.trainerName || "—"}
-                          </p>
-                        </div>
-                        <select
-                          value={gateDraft[g] ?? ""}
-                          onChange={(e) =>
-                            setGateDraft((prev) => ({ ...prev, [g]: e.target.value }))
-                          }
-                          className="px-2 py-1 rounded bg-[#16080f] border border-[#3b1424] text-xs text-white max-w-[160px]"
-                        >
-                          <option value="">-- Unmapped --</option>
-                          {(activeMatch?.participants ?? []).map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.player.name} ({p.team.name})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    );
-                  })}
-                </div>
+            {room && (
+              <div className="flex items-center gap-2">
+                <span
+                  className={`px-2.5 py-1 rounded-full text-xs font-black ${
+                    room.isLocalSpectator
+                      ? "bg-sky-500/20 text-sky-300 border border-sky-400/40"
+                      : "bg-amber-500/20 text-amber-300 border border-amber-400/40"
+                  }`}
+                >
+                  {room.isLocalSpectator ? "SPECTATOR DETECTED" : "ROOM PARTICIPANT"}
+                </span>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-xs font-black ${
+                    room.confirmationStatus === "CONFIRMED"
+                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
+                      : room.confirmationStatus === "CANCELLED"
+                      ? "bg-zinc-700 text-zinc-300"
+                      : "bg-amber-500/25 text-amber-200 border border-amber-400/50"
+                  }`}
+                >
+                  {room.confirmationStatus}
+                </span>
+                {room.rosterLocked && (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-black bg-purple-500/20 text-purple-200 border border-purple-400/40 inline-flex items-center gap-1">
+                    <Lock className="w-3 h-3" /> ROSTER LOCKED
+                  </span>
+                )}
               </div>
             )}
+          </div>
 
-            {/* Live Standings & Verified Telemetry */}
-            <div className="p-4 rounded-xl bg-[#16080f] border border-[#3b1424] space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-amber-400" />
-                  <h2 className="text-sm font-black text-white uppercase tracking-wider">
-                    Live Race Standings & Telemetry
-                  </h2>
+          {!room ? (
+            <div className="rounded-xl bg-black/30 border border-white/[0.06] p-4 flex items-center justify-between text-sm text-zinc-400">
+              <span>
+                Waiting for Mejichan to detect a Room Match. Open Uma Musume with Mejichan and join a room as Spectator.
+              </span>
+              <button
+                onClick={() => void fetchRaceSnapshot()}
+                className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-bold text-white inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Refresh
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
+                  <div className="text-zinc-400">Room ID</div>
+                  <div className="font-mono text-base font-black text-white mt-0.5">
+                    #{room.roomId}
+                  </div>
                 </div>
-                <span className="text-[11px] text-zinc-400">
-                  Unavailable fields shown as —
-                </span>
+                <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
+                  <div className="text-zinc-400">Room Name</div>
+                  <div className="font-bold text-white mt-0.5 truncate">
+                    {room.roomName || "Unavailable"}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
+                  <div className="text-zinc-400">Capacity</div>
+                  <div className="font-mono font-black text-white mt-0.5">
+                    {room.currentEntryNum ?? room.participants.length} / {room.entryNum ?? "?"}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
+                  <div className="text-zinc-400">Spectator Raw join_type</div>
+                  <div className="font-mono font-bold text-sky-300 mt-0.5">
+                    {room.localJoinType ?? "n/a"} (watch: {String(room.isAllowWatching ?? "n/a")})
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
+                  <div className="text-zinc-400">Associated Match</div>
+                  <div className="font-bold text-amber-300 mt-0.5 truncate">
+                    {room.associatedMatchId
+                      ? allMatches.find((m) => m.id === room.associatedMatchId)?.title ||
+                        `Match #${allMatches.find((m) => m.id === room.associatedMatchId)?.matchNumber ?? "?"}`
+                      : "Not confirmed"}
+                  </div>
+                </div>
               </div>
 
-              {runnersList.length === 0 ? (
-                <div className="py-10 text-center text-xs text-zinc-400 space-y-2">
-                  <Wifi className="w-6 h-6 mx-auto text-zinc-600" />
-                  <p>Waiting for telemetry from Local Race Bridge (/api/telemetry/ingest).</p>
-                  <p className="text-[11px] text-zinc-500">
-                    You can still enter and confirm manual results on the right panel.
-                  </p>
+              {/* Live Roster Preview from Mejichan */}
+              <div className="rounded-xl bg-black/30 border border-white/[0.06] p-3.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">
+                  Detected Roster ({(room.rosterLocked && room.lockedRoster ? room.lockedRoster : room.participants).length} users)
+                  {room.rosterLocked ? " — Race Snapshot Locked" : " — Auto-syncing live"}
                 </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[#2d0f1d] text-zinc-400 uppercase text-[10px]">
-                        <th className="py-2 pr-2">Pos</th>
-                        <th className="py-2 pr-2">Gate</th>
-                        <th className="py-2 pr-2">Participant / Uma</th>
-                        <th className="py-2 pr-2">Dist</th>
-                        <th className="py-2 pr-2">Speed</th>
-                        <th className="py-2 pr-2">HP</th>
-                        <th className="py-2 pr-2">Phase</th>
-                        <th className="py-2">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {runnersList
-                        .slice()
-                        .sort((a, b) => {
-                          const ra = standingByGate.get(a.identity.gate)?.rank ?? 99;
-                          const rb = standingByGate.get(b.identity.gate)?.rank ?? 99;
-                          return ra - rb || a.identity.gate - b.identity.gate;
-                        })
-                        .map((r) => {
-                          const g = r.identity.gate;
-                          const st = standingByGate.get(g);
-                          const mappedId = mappingByGate.get(g)?.participantId ?? gateDraft[g];
-                          const mp = mappedId ? participantsById.get(mappedId) : undefined;
-                          return (
-                            <tr key={g} className="border-b border-[#240b17] text-zinc-200">
-                              <td className="py-2 pr-2 font-mono font-bold text-amber-300">
-                                {st ? `#${st.rank}` : "—"}
-                              </td>
-                              <td className="py-2 pr-2 font-mono">G{g}</td>
-                              <td className="py-2 pr-2">
-                                <div className="font-bold text-white">
-                                  {mp ? mp.player.name : r.identity.charaName}
-                                </div>
-                                <div className="text-[11px] text-zinc-400">
-                                  {r.identity.charaName}
-                                  {mp ? ` · ${mp.team.name}` : ""}
-                                </div>
-                              </td>
-                              <td className="py-2 pr-2 font-mono">
-                                {r.frame?.distance !== undefined ? `${Math.round(r.frame.distance)}m` : "—"}
-                              </td>
-                              <td className="py-2 pr-2 font-mono">
-                                {r.frame?.speed !== undefined ? r.frame.speed.toFixed(1) : "—"}
-                              </td>
-                              <td className="py-2 pr-2 font-mono">
-                                {r.frame?.hp !== undefined ? Math.round(r.frame.hp) : "—"}
-                              </td>
-                              <td className="py-2 pr-2 uppercase text-[10px]">
-                                {r.frame?.phase ?? "—"}
-                              </td>
-                              <td className="py-2">
-                                {r.finished ? (
-                                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                                    FINISHED #{r.finishSeq}
-                                  </span>
-                                ) : (
-                                  <span className="text-zinc-400 text-[10px]">Running</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  {(room.rosterLocked && room.lockedRoster ? room.lockedRoster : room.participants).map(
+                    (p) => (
+                      <div
+                        key={p.viewerId}
+                        className="px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.07] text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-white truncate">{p.name}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                              p.isSpectator
+                                ? "bg-sky-500/20 text-sky-300"
+                                : "bg-emerald-500/15 text-emerald-300"
+                            }`}
+                          >
+                            {p.isSpectator ? "SPEC" : `${p.trainedCharas.length} UMA`}
+                          </span>
+                        </div>
+                        {p.trainedCharas.length > 0 && (
+                          <div className="mt-1 text-[11px] text-zinc-400 truncate">
+                            {p.trainedCharas
+                              .map((tc) => tc.name || (tc.cardId ? `Card ${tc.cardId}` : "Uma"))
+                              .join(", ")}
+                          </div>
+                        )}
+                      </div>
+                    ),
+                  )}
                 </div>
-              )}
+              </div>
+
+              {/* Hybrid Confirmation Actions */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <select
+                  value={roomMatchChoice || activeMatch?.id || ""}
+                  onChange={(e) => setRoomMatchChoice(e.target.value)}
+                  className="px-3 py-2 rounded-lg bg-black/50 border border-white/15 text-xs text-white"
+                >
+                  {allMatches.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      Associate with: {m.groupName} · M{m.matchNumber} {m.title ? `(${m.title})` : ""}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  disabled={busy || !authActor || !(roomMatchChoice || activeMatch?.id)}
+                  onClick={() =>
+                    void runAction(
+                      {
+                        action: "confirm_room",
+                        matchId: roomMatchChoice || activeMatch!.id,
+                        publishLobby: true,
+                      },
+                      "Room confirmed & Lobby published to OBS.",
+                    )
+                  }
+                  className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs inline-flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Confirm Room & Publish Lobby
+                </button>
+
+                <button
+                  disabled={busy || !authActor || !(roomMatchChoice || activeMatch?.id)}
+                  onClick={() =>
+                    void runAction(
+                      {
+                        action: "reassign_room",
+                        matchId: roomMatchChoice || activeMatch!.id,
+                      },
+                      "Room association updated.",
+                    )
+                  }
+                  className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold text-xs disabled:opacity-40"
+                >
+                  Reassign Match
+                </button>
+
+                <button
+                  disabled={busy || !authActor}
+                  onClick={() =>
+                    void runAction({ action: "cancel_room" }, "Room detection cancelled.")
+                  }
+                  className="px-3 py-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 font-bold text-xs disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  disabled={busy || !authActor}
+                  onClick={() =>
+                    void runAction(
+                      { action: "retry_room_detection" },
+                      "Cleared cached room; waiting for next Mejichan scan.",
+                    )
+                  }
+                  className="px-3 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 font-bold text-xs disabled:opacity-40"
+                >
+                  Retry Detection
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* PRESENTATION SCENE CONTROL (Strictly Manual — Post-Result never auto-advances) */}
+        <section className="rounded-2xl bg-[#12101A] border border-white/10 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Radio className="w-5 h-5 text-amber-400" />
+              <div>
+                <h2 className="text-base font-black text-white">OBS Broadcast Scene Control</h2>
+                <p className="text-xs text-zinc-400">
+                  All scene transitions — especially after Result — stay strictly under operator control.
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-mono text-amber-300">
+              LIVE SCENE: {currentMode.toUpperCase()}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+            {SCENE_BUTTONS.map((btn) => {
+              const active = currentMode === btn.mode;
+              const disabledPostTop3 = btn.mode === "post_race_spotlight" && !snapshot?.officialResult;
+              return (
+                <button
+                  key={btn.mode}
+                  disabled={busy || !authActor || disabledPostTop3}
+                  onClick={() =>
+                    void runAction(
+                      {
+                        action: "set_presentation_mode",
+                        overlayMode: btn.mode,
+                        currentMatchId: activeMatch?.id ?? null,
+                      },
+                      `OBS switched to ${btn.label}.`,
+                    )
+                  }
+                  className={`p-3 rounded-xl text-left border transition-all disabled:opacity-35 ${
+                    active
+                      ? "bg-amber-400 text-black border-amber-300 shadow-md shadow-amber-400/20"
+                      : "bg-black/35 text-white border-white/10 hover:border-amber-400/40"
+                  }`}
+                >
+                  <div className="text-xs font-black">{btn.label}</div>
+                  <div className={`text-[10px] font-bold ${active ? "text-black/70" : "text-zinc-400"}`}>
+                    {btn.short}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Idle Customization Row */}
+          <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-3">
+            <input
+              type="text"
+              value={idleAnnouncementDraft}
+              onChange={(e) => setIdleAnnouncementDraft(e.target.value)}
+              placeholder="Optional Idle announcement banner (e.g., Next race starts in 5 minutes)"
+              className="flex-1 min-w-[260px] px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 text-xs text-white"
+            />
+            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                checked={idleShowStandingsDraft}
+                onChange={(e) => setIdleShowStandingsDraft(e.target.checked)}
+              />
+              Show Standings on Idle
+            </label>
+            <button
+              disabled={busy || !authActor}
+              onClick={() =>
+                void runAction(
+                  {
+                    action: "set_presentation_mode",
+                    overlayMode: currentMode,
+                    idleAnnouncement: idleAnnouncementDraft.trim() || null,
+                    idleShowStandings: idleShowStandingsDraft,
+                  },
+                  "Idle presentation settings updated.",
+                )
+              }
+              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-bold text-white disabled:opacity-40"
+            >
+              Save Idle Info
+            </button>
+          </div>
+        </section>
+
+        {/* PRE-RACE BIG THREE PICKER */}
+        <section className="rounded-2xl bg-[#12101A] border border-white/10 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-amber-300" />
+              <div>
+                <h2 className="text-base font-black text-white">Pre-Race Big Three Spotlight</h2>
+                <p className="text-xs text-zinc-400">
+                  Pick up to 3 featured Uma from the detected roster. Pre-race picks are never confused with official race results.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={randomizeBigThree}
+                disabled={bigThreeCandidates.length === 0}
+                className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <Shuffle className="w-3.5 h-3.5" /> Random 3
+              </button>
+              <button
+                disabled={busy || !authActor || bigThreeDraft.length === 0}
+                onClick={() =>
+                  void runAction(
+                    {
+                      action: "set_pre_race_big_three",
+                      matchId: activeMatch?.id ?? null,
+                      roomId: room?.roomId ?? null,
+                      selectionMethod: "manual",
+                      entries: bigThreeDraft,
+                      publish: false,
+                    },
+                    "Pre-Race Big Three saved.",
+                  )
+                }
+                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-bold text-white disabled:opacity-40"
+              >
+                Save Selection
+              </button>
+              <button
+                disabled={busy || !authActor || bigThreeDraft.length === 0}
+                onClick={() =>
+                  void runAction(
+                    {
+                      action: "set_pre_race_big_three",
+                      matchId: activeMatch?.id ?? null,
+                      roomId: room?.roomId ?? null,
+                      selectionMethod: "manual",
+                      entries: bigThreeDraft,
+                      publish: true,
+                    },
+                    "Pre-Race Big Three published to OBS!",
+                  )
+                }
+                className="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-black text-xs disabled:opacity-40"
+              >
+                Confirm & Publish Big Three
+              </button>
             </div>
           </div>
 
-          {/* Right (4 cols): Top 3 & Official Result + Event Timeline */}
-          <div className="lg:col-span-4 space-y-5">
-            {/* Top 3 & Official Result Confirmation / Correction */}
-            <div className="p-4 rounded-xl bg-[#16080f] border border-[#3b1424] space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-400" />
-                  <h2 className="text-sm font-black text-white uppercase tracking-wider">
-                    Placement & Top 3
-                  </h2>
-                </div>
-                {snapshot?.officialResult ? (
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold">
-                    OFFICIAL v{snapshot.officialResult.version}
-                  </span>
-                ) : snapshot?.provisional ? (
-                  <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-extrabold">
-                    PROVISIONAL
-                  </span>
-                ) : null}
-              </div>
-
-              {/* Provisional Issues */}
-              {snapshot?.provisional && snapshot.provisional.issues.length > 0 && !snapshot.officialResult && (
-                <div className="space-y-1.5">
-                  {snapshot.provisional.issues.map((issue, i) => (
-                    <div
-                      key={i}
-                      className={`p-2 rounded border text-[11px] flex items-start gap-1.5 ${
-                        issue.severity === "block"
-                          ? "bg-red-500/10 border-red-500/30 text-red-300"
-                          : "bg-amber-500/10 border-amber-500/30 text-amber-200"
-                      }`}
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                      <span>{issue.message}</span>
+          {bigThreeCandidates.length === 0 ? (
+            <div className="text-xs text-zinc-400 p-3 rounded-xl bg-black/30 border border-white/[0.06]">
+              No roster candidates available yet. Confirm a detected room or add match participants first.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+              {bigThreeCandidates.map((cand) => {
+                const picked = bigThreeDraft.find((x) => x.id === cand.id);
+                return (
+                  <button
+                    key={cand.id}
+                    type="button"
+                    onClick={() => toggleBigThreeCandidate(cand)}
+                    className={`p-2.5 rounded-xl text-left border transition-all ${
+                      picked
+                        ? "bg-amber-400/20 border-amber-400 text-white"
+                        : "bg-black/35 border-white/10 text-zinc-300 hover:border-white/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[10px] font-black">
+                      <span className="text-amber-300">
+                        {picked ? `SLOT #${picked.slot}` : cand.source === "room_roster" ? "ROOM" : "MATCH"}
+                      </span>
+                      {cand.teamName && (
+                        <span className="truncate max-w-[70px] opacity-70">{cand.teamName}</span>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
+                    <div className="text-xs font-extrabold text-white truncate mt-1">
+                      {cand.charaName}
+                    </div>
+                    <div className="text-[11px] text-zinc-400 truncate">{cand.trainerName}</div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
-              {/* Placement Order List (reorderable for confirmation or correction) */}
-              {orderDraft.length > 0 ? (
-                <div className="space-y-1.5">
-                  {orderDraft.map((pid, idx) => {
-                    const p = participantsById.get(pid);
-                    const editable = !snapshot?.officialResult || correctionOpen;
-                    return (
-                      <div
-                        key={pid}
-                        className={`p-2 rounded-lg border flex items-center justify-between gap-2 ${
-                          idx < 3
-                            ? "bg-amber-500/10 border-amber-500/30"
-                            : "bg-[#0d0408] border-[#2d0f1d]"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-6 text-center font-mono text-xs font-extrabold text-amber-300">
-                            #{idx + 1}
+        {/* TWO-COLUMN LIVE RACE + RESULT REVIEW GRID */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* LEFT: Live Race Monitor & Gate Mapping */}
+          <section className="lg:col-span-6 rounded-2xl bg-[#12101A] border border-white/10 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Activity className="w-5 h-5 text-rose-400" />
+                <h2 className="text-base font-black text-white">Live Race & Gate Mapping</h2>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  disabled={busy || !authActor || raceStatus !== "READY"}
+                  onClick={() =>
+                    void runAction({ action: "mark_countdown" }, "Marked COUNTDOWN.")
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 text-xs font-bold disabled:opacity-35"
+                >
+                  Countdown
+                </button>
+                <button
+                  disabled={busy || !authActor}
+                  onClick={() => void runAction({ action: "reset" }, "Live session reset.")}
+                  className="px-2.5 py-1 rounded-lg bg-white/[0.06] text-zinc-300 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-35"
+                >
+                  <RotateCcw className="w-3 h-3" /> Reset
+                </button>
+              </div>
+            </div>
+
+            {runnersList.length === 0 ? (
+              <div className="p-6 rounded-xl bg-black/30 border border-white/[0.06] text-xs text-zinc-400 text-center">
+                No active race detected yet. Once the Room Match starts, Mejichan streams runners automatically.
+              </div>
+            ) : (
+              <>
+                {/* Gate -> Participant Mapping */}
+                {raceStatus === "MAPPING_REQUIRED" && (
+                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-400/35 space-y-2.5">
+                    <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                      <Link2 className="w-4 h-4" />
+                      Confirm Gate-to-Participant Mapping ({runnersList.length} gates detected)
+                    </div>
+                    <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                      {runnersList.map((r) => (
+                        <div key={r.identity.gate} className="flex items-center gap-2 text-xs">
+                          <span className="w-10 font-mono font-black text-amber-300">
+                            G{r.identity.gate}
                           </span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-white truncate">
-                              {p?.player.name ?? pid}
-                            </div>
-                            <div className="text-[10px] text-zinc-400 truncate">
-                              {p?.team.name ?? ""}
-                              {p?.uma?.character ? ` · ${p.uma.character.nameEn}` : ""}
-                            </div>
+                          <span className="flex-1 truncate text-white font-semibold">
+                            {r.identity.charaName}
+                            {r.identity.trainerName ? ` (${r.identity.trainerName})` : ""}
+                          </span>
+                          <select
+                            value={gateDraft[r.identity.gate] || ""}
+                            onChange={(e) =>
+                              setGateDraft((prev) => ({
+                                ...prev,
+                                [r.identity.gate]: e.target.value,
+                              }))
+                            }
+                            className="px-2 py-1 rounded bg-black/60 border border-white/15 text-xs text-white w-44"
+                          >
+                            <option value="">-- Select participant --</option>
+                            {(activeMatch?.participants ?? []).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.player.name} ({p.team.name})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      disabled={busy || !authActor}
+                      onClick={() => void saveMappings()}
+                      className="w-full py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-black text-xs disabled:opacity-40"
+                    >
+                      Save & Confirm Gate Mapping
+                    </button>
+                  </div>
+                )}
+
+                {/* Live Standings Table */}
+                <div className="space-y-1.5">
+                  {runnersList
+                    .slice()
+                    .sort(
+                      (a, b) =>
+                        (a.finishOrder ?? a.frame?.curOrder ?? 99) -
+                          (b.finishOrder ?? b.frame?.curOrder ?? 99) ||
+                        a.identity.gate - b.identity.gate,
+                    )
+                    .map((r) => (
+                      <div
+                        key={r.identity.gate}
+                        className="px-3 py-2 rounded-lg bg-black/35 border border-white/[0.06] flex items-center justify-between text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-9 font-mono font-black text-amber-300">
+                            {r.finishOrder
+                              ? `F#${r.finishOrder}`
+                              : r.frame?.curOrder
+                              ? `#${r.frame.curOrder}`
+                              : "--"}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px]">
+                            G{r.identity.gate}
+                          </span>
+                          <span className="font-bold text-white truncate">
+                            {r.identity.charaName}
+                          </span>
+                          {r.identity.trainerName && (
+                            <span className="text-zinc-400 truncate hidden sm:inline">
+                              · {r.identity.trainerName}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono text-zinc-400">
+                          {r.frame?.distance != null && <span>{Math.round(r.frame.distance)}m</span>}
+                          {r.finished && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-sans font-bold text-[10px]">
+                              FIN
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* RIGHT: Provisional Review, Official Result Confirmation & Auditable Correction */}
+          <section className="lg:col-span-6 rounded-2xl bg-[#12101A] border border-white/10 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-5 h-5 text-amber-400" />
+                <h2 className="text-base font-black text-white">
+                  Result Confirmation & Post-Race Control
+                </h2>
+              </div>
+              {snapshot?.officialResult && (
+                <span className="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                  OFFICIAL v{snapshot.officialResult.version}
+                </span>
+              )}
+            </div>
+
+            {/* Provisional Issues */}
+            {snapshot?.provisional && snapshot.provisional.issues.length > 0 && !snapshot.officialResult && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 space-y-1 text-xs">
+                <div className="font-black text-amber-300 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4" />
+                  Provisional Check ({snapshot.provisional.source})
+                </div>
+                {snapshot.provisional.issues.map((iss, i) => (
+                  <div key={i} className="text-amber-100/90">
+                    • [{iss.severity.toUpperCase()}] {iss.message}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Order List */}
+            {orderDraft.length === 0 ? (
+              <div className="p-6 rounded-xl bg-black/30 border border-white/[0.06] text-xs text-zinc-400 text-center">
+                No participants configured for the selected match.
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                {orderDraft.map((pid, idx) => {
+                  const mp = participantsById.get(pid);
+                  const officialPlacement = snapshot?.officialResult?.placements.find(
+                    (p) => p.participantId === pid,
+                  );
+                  const pts = officialPlacement
+                    ? officialPlacement.points
+                    : previewPointsForRank(idx + 1);
+                  return (
+                    <div
+                      key={pid}
+                      className="px-3 py-2 rounded-lg bg-black/35 border border-white/[0.07] flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 font-mono font-black text-amber-300">
+                          #{idx + 1}
+                        </span>
+                        <span
+                          className="w-2 h-6 rounded-full shrink-0"
+                          style={{ backgroundColor: mp?.team.color ?? "#64748b" }}
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">
+                            {mp?.player.name ?? pid}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 truncate">
+                            {mp?.uma?.character?.nameEn || "No Uma"} · {mp?.team.name ?? ""}
                           </div>
                         </div>
-                        {editable && (
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono font-black text-amber-300">+{pts} pts</span>
+                        {(!snapshot?.officialResult || correctionOpen) && (
                           <div className="flex items-center gap-1">
                             <button
+                              type="button"
                               onClick={() => moveOrder(idx, -1)}
                               disabled={idx === 0}
-                              className="p-1 rounded bg-[#16080f] hover:bg-white/10 text-zinc-300 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-30"
                             >
                               <ArrowUp className="w-3 h-3" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => moveOrder(idx, 1)}
                               disabled={idx === orderDraft.length - 1}
-                              className="p-1 rounded bg-[#16080f] hover:bg-white/10 text-zinc-300 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-30"
                             >
                               <ArrowDown className="w-3 h-3" />
                             </button>
                           </div>
                         )}
                       </div>
-                    );
-                  })}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Confirm or Manual Post-Race Controls */}
+            {!snapshot?.officialResult ? (
+              <button
+                disabled={busy || !authActor || !activeMatch || orderDraft.length === 0}
+                onClick={() =>
+                  void runAction(
+                    {
+                      action: "confirm_result",
+                      matchId: activeMatch!.id,
+                      order: orderDraft,
+                      origin: snapshot?.provisional ? "telemetry_confirmed" : "manual",
+                    },
+                    "Official Result confirmed! Choose your next OBS scene manually above.",
+                  )
+                }
+                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm inline-flex items-center justify-center gap-2 disabled:opacity-40"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Confirm Official Result (Applies Point Rules v{snapshot?.scoringRules.version ?? 1})
+              </button>
+            ) : (
+              <div className="space-y-3 pt-2 border-t border-white/[0.08]">
+                <div className="text-xs font-bold text-emerald-300">
+                  Manual Post-Race Broadcast Actions (OBS will never auto-advance):
                 </div>
-              ) : (
-                <p className="text-xs text-zinc-400">No participants in the selected match.</p>
-              )}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  <button
+                    disabled={busy || !authActor}
+                    onClick={() =>
+                      void runAction(
+                        { action: "set_presentation_mode", overlayMode: "result", currentMatchId: activeMatch?.id },
+                        "Showing Official Result on OBS.",
+                      )
+                    }
+                    className="py-2 px-3 rounded-lg bg-amber-400 text-black font-black text-xs"
+                  >
+                    Show Result Table
+                  </button>
+                  <button
+                    disabled={busy || !authActor}
+                    onClick={() =>
+                      void runAction(
+                        { action: "set_presentation_mode", overlayMode: "post_race_spotlight", currentMatchId: activeMatch?.id },
+                        "Showing Official Top 3 Podium on OBS.",
+                      )
+                    }
+                    className="py-2 px-3 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black text-xs inline-flex items-center justify-center gap-1"
+                  >
+                    <Crown className="w-3.5 h-3.5" /> Show Top 3 Podium
+                  </button>
+                  <button
+                    disabled={busy || !authActor}
+                    onClick={() =>
+                      void runAction(
+                        { action: "set_presentation_mode", overlayMode: "standings" },
+                        "Showing Tournament Standings on OBS.",
+                      )
+                    }
+                    className="py-2 px-3 rounded-lg bg-white/10 text-white font-bold text-xs"
+                  >
+                    Show Standings
+                  </button>
+                  <button
+                    disabled={busy || !authActor}
+                    onClick={() =>
+                      void runAction(
+                        { action: "set_presentation_mode", overlayMode: "next_match" },
+                        "Showing Next Match Intro on OBS.",
+                      )
+                    }
+                    className="py-2 px-3 rounded-lg bg-white/10 text-white font-bold text-xs"
+                  >
+                    Show Next Match
+                  </button>
+                  <button
+                    disabled={busy || !authActor}
+                    onClick={() =>
+                      void runAction(
+                        { action: "set_presentation_mode", overlayMode: "idle" },
+                        "Returned OBS to Idle.",
+                      )
+                    }
+                    className="py-2 px-3 rounded-lg bg-white/[0.06] text-zinc-300 font-bold text-xs"
+                  >
+                    Return to Idle
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCorrectionOpen((o) => !o)}
+                    className="py-2 px-3 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-200 font-bold text-xs inline-flex items-center justify-center gap-1"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Correct Result
+                  </button>
+                </div>
 
-              {/* Confirm or Correct */}
-              {activeMatch && orderDraft.length > 0 && !snapshot?.officialResult && (
-                <button
-                  onClick={() =>
-                    void runAction(
-                      {
-                        action: "confirm_result",
-                        matchId: activeMatch.id,
-                        order: orderDraft,
-                        origin: snapshot?.provisional ? "telemetry_confirmed" : "manual",
-                      },
-                      "Official result confirmed and saved!",
-                    )
-                  }
-                  disabled={busy}
-                  className="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Confirm Official Result
-                </button>
-              )}
-
-              {snapshot?.officialResult && !correctionOpen && (
-                <button
-                  onClick={() => setCorrectionOpen(true)}
-                  className="w-full py-2 rounded-lg bg-[#1f0b15] hover:bg-[#2a101d] border border-[#3b1424] text-xs text-amber-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  Correct Official Placement
-                </button>
-              )}
-
-              {snapshot?.officialResult && correctionOpen && activeMatch && (
-                <div className="p-3 rounded-lg bg-[#0d0408] border border-amber-500/30 space-y-2">
-                  <label className="block text-[11px] font-bold text-amber-300">
-                    Correction Reason (required for audit log)
-                  </label>
-                  <input
-                    type="text"
-                    value={correctionReason}
-                    onChange={(e) => setCorrectionReason(e.target.value)}
-                    placeholder="e.g. Gate 2 & 3 swapped in photo finish"
-                    className="w-full px-2.5 py-1.5 rounded bg-[#16080f] border border-[#3b1424] text-xs text-white"
-                  />
-                  <div className="flex items-center gap-2">
+                {correctionOpen && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-2">
+                    <input
+                      type="text"
+                      value={correctionReason}
+                      onChange={(e) => setCorrectionReason(e.target.value)}
+                      placeholder="Correction reason (required for audit log, min 3 chars)"
+                      className="w-full px-3 py-1.5 rounded-lg bg-black/50 border border-white/15 text-xs text-white"
+                    />
                     <button
+                      disabled={busy || !authActor || correctionReason.trim().length < 3 || !activeMatch}
                       onClick={async () => {
                         await runAction(
                           {
                             action: "correct_result",
-                            matchId: activeMatch.id,
+                            matchId: activeMatch!.id,
                             newOrder: orderDraft,
-                            reason: correctionReason,
+                            reason: correctionReason.trim(),
                           },
-                          "Placement correction saved!",
+                          "Auditable result correction saved (new version created).",
                         );
-                        setCorrectionOpen(false);
                         setCorrectionReason("");
+                        setCorrectionOpen(false);
                       }}
-                      disabled={busy || correctionReason.trim().length < 3}
-                      className="flex-1 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-black text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                      className="w-full py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-black text-xs disabled:opacity-40"
                     >
-                      Save Correction
-                    </button>
-                    <button
-                      onClick={() => setCorrectionOpen(false)}
-                      className="px-3 py-1.5 rounded bg-zinc-800 text-xs text-zinc-200 cursor-pointer"
-                    >
-                      Cancel
+                      Save Auditable Correction (v{snapshot.officialResult.version + 1})
                     </button>
                   </div>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* CONFIGURABLE POINT RULES (Editable without altering past official results) */}
+        <section className="rounded-2xl bg-[#12101A] border border-white/10 p-5">
+          <button
+            type="button"
+            onClick={() => setScoringOpen((o) => !o)}
+            className="w-full flex items-center justify-between text-left"
+          >
+            <div className="flex items-center gap-2">
+              <Settings2 className="w-4 h-4 text-amber-400" />
+              <span className="text-sm font-black text-white">
+                Tournament Point Rules (v{snapshot?.scoringRules.version ?? 1})
+              </span>
+              <span className="text-xs text-zinc-400">
+                — Top ranks: {pointsDraft.slice(0, 7).join(", ")} (default: {defaultPtsDraft})
+              </span>
+            </div>
+            {scoringOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </button>
+
+          {scoringOpen && (
+            <div className="mt-4 pt-4 border-t border-white/[0.08] space-y-4">
+              <p className="text-xs text-zinc-400">
+                Customize points for ranks 1–18 (supports 0 points, DNF, DQ). Updating rules creates a new rule version and <strong>never mutates previously confirmed official match results</strong>.
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPointsDraft([10, 7, 5, 4, 3, 2, 1])}
+                  className="px-2.5 py-1 rounded bg-white/10 text-xs font-bold"
+                >
+                  Preset: Standard (10-7-5-4-3-2-1)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPointsDraft([5, 3, 1])}
+                  className="px-2.5 py-1 rounded bg-white/10 text-xs font-bold"
+                >
+                  Preset: Podium Only (5-3-1)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPointsDraft([18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])
+                  }
+                  className="px-2.5 py-1 rounded bg-white/10 text-xs font-bold"
+                >
+                  Preset: 18-Runner Linear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pointsDraft.length < 18) setPointsDraft([...pointsDraft, 0]);
+                  }}
+                  className="px-2.5 py-1 rounded bg-amber-400/20 text-amber-200 text-xs font-bold"
+                >
+                  + Add Rank Slot
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-9 gap-2">
+                {pointsDraft.map((pts, i) => (
+                  <label
+                    key={i}
+                    className="p-2 rounded-lg bg-black/40 border border-white/10 text-xs flex flex-col gap-1"
+                  >
+                    <span className="text-[10px] font-bold text-zinc-400">Rank #{i + 1}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      value={pts}
+                      onChange={(e) => {
+                        const copy = [...pointsDraft];
+                        copy[i] = Math.max(0, Number(e.target.value) || 0);
+                        setPointsDraft(copy);
+                      }}
+                      className="w-full bg-transparent text-white font-mono font-black focus:outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="flex items-center gap-2">
+                  <span className="text-zinc-400">Default Beyond Table:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={defaultPtsDraft}
+                    onChange={(e) => setDefaultPtsDraft(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-16 px-2 py-1 rounded bg-black/50 border border-white/15 font-mono text-white"
+                  />
+                </label>
+                <label className="flex items-center gap-2">
+                  <span className="text-zinc-400">DNF Points:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={dnfPtsDraft}
+                    onChange={(e) => setDnfPtsDraft(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-16 px-2 py-1 rounded bg-black/50 border border-white/15 font-mono text-white"
+                  />
+                </label>
+                <label className="flex items-center gap-2">
+                  <span className="text-zinc-400">DQ Points:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={dqPtsDraft}
+                    onChange={(e) => setDqPtsDraft(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-16 px-2 py-1 rounded bg-black/50 border border-white/15 font-mono text-white"
+                  />
+                </label>
+                <button
+                  disabled={busy || !authActor}
+                  onClick={() =>
+                    void runAction(
+                      {
+                        action: "update_scoring_rules",
+                        scoringRules: {
+                          pointsByRank: pointsDraft,
+                          defaultPoints: defaultPtsDraft,
+                          dnfPoints: dnfPtsDraft,
+                          dqPoints: dqPtsDraft,
+                        },
+                      },
+                      "Tournament point rules updated (future matches only).",
+                    )
+                  }
+                  className="ml-auto px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-black text-xs disabled:opacity-40"
+                >
+                  Save Point Rules
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* DIAGNOSTICS (Collapsed by default) */}
+        <section className="rounded-2xl bg-[#12101A] border border-white/10 p-5">
+          <button
+            type="button"
+            onClick={() => setDiagnosticsOpen((o) => !o)}
+            className="w-full flex items-center justify-between text-left text-xs font-bold text-zinc-400"
+          >
+            <span className="inline-flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4" />
+              Telemetry Diagnostics & Event Timeline (seq={snapshot?.state.lastSeq ?? -1}, unavailable=
+              {snapshot?.state.unavailableFields?.length ?? 0})
+            </span>
+            {diagnosticsOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </button>
+
+          {diagnosticsOpen && snapshot && (
+            <div className="mt-4 pt-4 border-t border-white/[0.08] space-y-3 text-xs">
+              <div className="flex flex-wrap gap-4 font-mono text-zinc-300">
+                <span>Session: {snapshot.state.sessionId ?? "none"}</span>
+                <span>Dups: {snapshot.state.counters.duplicates}</span>
+                <span>OutOfOrder: {snapshot.state.counters.outOfOrder}</span>
+                <span>Gaps: {snapshot.state.counters.gaps}</span>
+              </div>
+              {snapshot.state.unavailableFields.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-200">
+                  Unavailable IL2CPP symbols: {snapshot.state.unavailableFields.join(", ")}
                 </div>
               )}
-
-              {/* Audit History */}
-              {snapshot && snapshot.corrections.length > 0 && (
-                <div className="pt-2 border-t border-[#2d0f1d] space-y-1">
-                  <div className="text-[10px] font-bold uppercase text-zinc-400">
-                    Correction Audit History
-                  </div>
-                  {snapshot.corrections.map((c) => (
-                    <div key={c.id} className="text-[11px] text-zinc-300 bg-[#0d0408] p-2 rounded">
-                      <span className="text-amber-300 font-mono">
-                        v{c.fromVersion}→v{c.toVersion}
-                      </span>{" "}
-                      by <b>{c.actor}</b>: {c.reason}
+              <div className="max-h-44 overflow-y-auto space-y-1 font-mono text-[11px] text-zinc-400">
+                {snapshot.state.timeline
+                  .slice(-25)
+                  .reverse()
+                  .map((ev, i) => (
+                    <div key={i}>
+                      [{new Date(ev.atMs).toLocaleTimeString()}] {ev.kind}
+                      {ev.gate ? ` G${ev.gate}` : ""}
+                      {ev.detail ? ` — ${ev.detail}` : ""}
                     </div>
                   ))}
-                </div>
-              )}
-            </div>
-
-            {/* Event Timeline */}
-            <div className="p-4 rounded-xl bg-[#16080f] border border-[#3b1424] space-y-2.5">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-amber-400" />
-                <h2 className="text-sm font-black text-white uppercase tracking-wider">
-                  Race Event Timeline
-                </h2>
-              </div>
-              <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
-                {raceState && raceState.timeline.length > 0 ? (
-                  raceState.timeline
-                    .slice()
-                    .reverse()
-                    .slice(0, 40)
-                    .map((ev, i) => (
-                      <div
-                        key={i}
-                        className="px-2.5 py-1.5 rounded bg-[#0d0408] border border-[#240b17] text-[11px] flex items-center justify-between gap-2"
-                      >
-                        <span className="font-mono text-amber-300">{ev.kind}</span>
-                        <span className="text-zinc-400 truncate">
-                          {ev.gate ? `G${ev.gate} ` : ""}
-                          {ev.detail ?? ""}
-                        </span>
-                      </div>
-                    ))
-                ) : (
-                  <p className="text-xs text-zinc-500">No events recorded in this session.</p>
-                )}
               </div>
             </div>
-
-            {/* Expandable Diagnostics */}
-            <div className="rounded-xl bg-[#16080f] border border-[#3b1424] overflow-hidden">
-              <button
-                onClick={() => setDiagnosticsOpen((v) => !v)}
-                className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-bold text-zinc-300 hover:bg-white/5 cursor-pointer"
-              >
-                <span className="flex items-center gap-1.5">
-                  <ShieldAlert className="w-3.5 h-3.5 text-zinc-400" />
-                  Telemetry Diagnostics
-                </span>
-                {diagnosticsOpen ? (
-                  <ChevronDown className="w-4 h-4" />
-                ) : (
-                  <ChevronRight className="w-4 h-4" />
-                )}
-              </button>
-              {diagnosticsOpen && (
-                <div className="px-4 pb-3 pt-1 border-t border-[#2d0f1d] text-[11px] font-mono text-zinc-400 space-y-1">
-                  <div>sessionId: {raceState?.sessionId ?? "none"}</div>
-                  <div>raceKey: {raceState?.raceKey ?? "none"}</div>
-                  <div>lastSeq: {raceState?.lastSeq ?? -1}</div>
-                  <div>
-                    duplicates: {raceState?.counters.duplicates ?? 0} | outOfOrder:{" "}
-                    {raceState?.counters.outOfOrder ?? 0} | gaps: {raceState?.counters.gaps ?? 0}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+          )}
+        </section>
       </div>
     </AdminShell>
   );

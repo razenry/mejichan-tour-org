@@ -7,17 +7,67 @@
  */
 
 export interface ScoringRules {
-  /** Points by rank, index 0 = 1st place. Ranks beyond the table score `defaultPoints`. */
+  /** Monotonic version incremented each time the operator updates tournament point rules. */
+  version?: number;
+  /** Points by rank, index 0 = 1st place (supports 1..18 ranks and 0 points). */
   pointsByRank: number[];
+  /** Fallback points for ranks beyond `pointsByRank.length`. */
   defaultPoints: number;
+  /** Points awarded to DNF (Did Not Finish) runners when marked. */
+  dnfPoints?: number;
+  /** Points awarded to DQ (Disqualified) runners when marked. */
+  dqPoints?: number;
 }
 
 export const DEFAULT_SCORING: ScoringRules = {
+  version: 1,
   pointsByRank: [10, 7, 5, 4, 3, 2, 1],
   defaultPoints: 0,
+  dnfPoints: 0,
+  dqPoints: 0,
 };
 
-export function pointsFor(rank: number, rules: ScoringRules = DEFAULT_SCORING): number {
+/** Normalize arbitrary persisted JSON into safe ScoringRules without throwing. */
+export function normalizeScoringRules(raw: unknown): ScoringRules {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_SCORING, pointsByRank: [...DEFAULT_SCORING.pointsByRank] };
+  const obj = raw as Record<string, unknown>;
+  const list = Array.isArray(obj.pointsByRank)
+    ? obj.pointsByRank
+        .slice(0, 18)
+        .map((n) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.round(n) : 0))
+    : [...DEFAULT_SCORING.pointsByRank];
+  const defaultPoints =
+    typeof obj.defaultPoints === "number" && Number.isFinite(obj.defaultPoints) && obj.defaultPoints >= 0
+      ? Math.round(obj.defaultPoints)
+      : 0;
+  const dnfPoints =
+    typeof obj.dnfPoints === "number" && Number.isFinite(obj.dnfPoints) && obj.dnfPoints >= 0
+      ? Math.round(obj.dnfPoints)
+      : 0;
+  const dqPoints =
+    typeof obj.dqPoints === "number" && Number.isFinite(obj.dqPoints) && obj.dqPoints >= 0
+      ? Math.round(obj.dqPoints)
+      : 0;
+  const version =
+    typeof obj.version === "number" && Number.isInteger(obj.version) && obj.version >= 1
+      ? obj.version
+      : 1;
+  return {
+    version,
+    pointsByRank: list.length > 0 ? list : [...DEFAULT_SCORING.pointsByRank],
+    defaultPoints,
+    dnfPoints,
+    dqPoints,
+  };
+}
+
+export function pointsFor(
+  rank: number,
+  rules: ScoringRules = DEFAULT_SCORING,
+  status: "finished" | "dnf" | "dq" = "finished",
+): number {
+  if (status === "dnf") return rules.dnfPoints ?? 0;
+  if (status === "dq") return rules.dqPoints ?? 0;
   if (!Number.isInteger(rank) || rank < 1) return 0;
   return rules.pointsByRank[rank - 1] ?? rules.defaultPoints;
 }
@@ -38,6 +88,8 @@ export interface OfficialResult {
   placements: OfficialPlacement[];
   confirmedBy: string;
   confirmedAtMs: number;
+  /** Immutable snapshot of the point rules applied when this version was confirmed. */
+  appliedScoringSnapshot?: ScoringRules;
 }
 
 export interface PlacementCorrection {
@@ -90,6 +142,7 @@ export function confirmResult(input: {
   if (input.order.length !== expected.size || input.order.some((id) => !expected.has(id))) {
     return { ok: false, error: "order must contain exactly the expected participants" };
   }
+  const appliedRules = normalizeScoringRules(input.rules ?? DEFAULT_SCORING);
   return {
     ok: true,
     value: {
@@ -97,9 +150,10 @@ export function confirmResult(input: {
       version: 1,
       status: "OFFICIAL",
       origin: input.origin,
-      placements: toPlacements(input.order, input.rules ?? DEFAULT_SCORING),
+      placements: toPlacements(input.order, appliedRules),
       confirmedBy: input.actor.trim(),
       confirmedAtMs: input.atMs,
+      appliedScoringSnapshot: appliedRules,
     },
   };
 }
@@ -126,13 +180,15 @@ export function applyCorrection(
     return { ok: false, error: "correction does not change any placement" };
   }
 
-  const after = toPlacements(newOrder, meta.rules ?? DEFAULT_SCORING);
+  const appliedRules = normalizeScoringRules(meta.rules ?? current.appliedScoringSnapshot ?? DEFAULT_SCORING);
+  const after = toPlacements(newOrder, appliedRules);
   const next: OfficialResult = {
     ...current,
     version: current.version + 1,
     placements: after,
     confirmedBy: meta.actor.trim(),
     confirmedAtMs: meta.atMs,
+    appliedScoringSnapshot: appliedRules,
   };
   return {
     ok: true,

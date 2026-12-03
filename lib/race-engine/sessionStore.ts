@@ -20,6 +20,7 @@ export const DEFAULT_STALE_AFTER_MS = 5000;
 interface TournamentRuntime {
   state: RaceSessionState;
   dbSessionId: string | null;
+  dbRoomSessionId: string | null;
   matchId: string | null;
   lastFrameBroadcastAtMs: number;
 }
@@ -33,6 +34,7 @@ class RaceSessionStore {
       runtime = {
         state: initialState(),
         dbSessionId: null,
+        dbRoomSessionId: null,
         matchId: null,
         lastFrameBroadcastAtMs: 0,
       };
@@ -90,9 +92,21 @@ class RaceSessionStore {
     const nowMs = Date.now();
     const isFrame = event.type === "telemetry" && event.message.type === "frame";
     const statusChanged = prevState.status !== nextState.status || prevState.stale !== nextState.stale;
+    const roomChanged =
+      prevState.room?.roomId !== nextState.room?.roomId ||
+      prevState.room?.updatedAtMs !== nextState.room?.updatedAtMs ||
+      prevState.room?.confirmationStatus !== nextState.room?.confirmationStatus ||
+      prevState.room?.rosterLocked !== nextState.room?.rosterLocked;
     const hasMeaningfulEvent = newEvents.some(
       (e) => e.kind !== "duplicate_ignored" && e.kind !== "out_of_order_ignored",
     );
+
+    if (roomChanged) {
+      realtimeHub.broadcast(tournamentId, "room_state_updated", {
+        room: nextState.room,
+        events: newEvents,
+      });
+    }
 
     if (statusChanged || hasMeaningfulEvent) {
       realtimeHub.broadcast(tournamentId, "race_state_updated", {
@@ -100,6 +114,7 @@ class RaceSessionStore {
         stale: nextState.stale,
         simulated: nextState.simulated,
         raceKey: nextState.raceKey,
+        room: nextState.room,
         standings: liveStandings(nextState),
         events: newEvents,
       });
@@ -115,6 +130,7 @@ class RaceSessionStore {
 
     if (event.type === "operator_reset") {
       rt.dbSessionId = null;
+      rt.dbRoomSessionId = null;
     }
 
     return {
@@ -216,6 +232,62 @@ class RaceSessionStore {
           occurredAt: new Date(e.atMs),
         })),
       });
+    }
+
+    // Persist RoomSession changes (automatic room detection, hybrid confirmation, locked roster)
+    const roomChanged =
+      prev.room?.roomId !== next.room?.roomId ||
+      prev.room?.updatedAtMs !== next.room?.updatedAtMs ||
+      prev.room?.confirmationStatus !== next.room?.confirmationStatus ||
+      prev.room?.associatedMatchId !== next.room?.associatedMatchId ||
+      prev.room?.rosterLocked !== next.room?.rosterLocked;
+
+    if (roomChanged) {
+      if (next.room) {
+        const r = next.room;
+        const roomData = {
+          matchId: r.associatedMatchId,
+          roomName: r.roomName,
+          hostViewerId: r.hostViewerId !== null ? String(r.hostViewerId) : null,
+          raceInstanceId: r.raceInstanceId,
+          entryNum: r.entryNum,
+          currentEntryNum: r.currentEntryNum,
+          isAllowWatching: r.isAllowWatching,
+          roomStatus: r.roomStatus,
+          localViewerId: r.localViewerId !== null ? String(r.localViewerId) : null,
+          localJoinType: r.localJoinType,
+          spectatorDetected: r.isLocalSpectator,
+          confirmationStatus: r.confirmationStatus,
+          confirmedBy: r.confirmedBy,
+          confirmedAt: r.confirmedAtMs ? new Date(r.confirmedAtMs) : null,
+          rosterSnapshot: r.participants as unknown as Prisma.InputJsonValue,
+          lockedRaceRoster: r.lockedRoster
+            ? (r.lockedRoster as unknown as Prisma.InputJsonValue)
+            : undefined,
+          rosterLockedAt: r.rosterLockedAtMs ? new Date(r.rosterLockedAtMs) : null,
+        };
+        if (!rt.dbRoomSessionId || prev.room?.roomId !== r.roomId) {
+          const createdRoom = await prisma.roomSession.create({
+            data: {
+              tournamentId,
+              roomId: r.roomId,
+              ...roomData,
+            },
+          });
+          rt.dbRoomSessionId = createdRoom.id;
+        } else {
+          await prisma.roomSession.update({
+            where: { id: rt.dbRoomSessionId },
+            data: roomData,
+          });
+        }
+      } else if (rt.dbRoomSessionId && prev.room) {
+        await prisma.roomSession.update({
+          where: { id: rt.dbRoomSessionId },
+          data: { confirmationStatus: "DISCONNECTED" },
+        });
+        rt.dbRoomSessionId = null;
+      }
     }
   }
 

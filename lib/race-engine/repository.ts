@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import {
   applyCorrection,
   confirmResult,
+  normalizeScoringRules,
   type OfficialPlacement,
   type OfficialResult,
   type PlacementCorrection,
@@ -33,6 +34,9 @@ function toDomainResult(row: OfficialResultRow): OfficialResult {
     origin: row.origin === "telemetry_confirmed" ? "telemetry_confirmed" : "manual",
     confirmedBy: row.confirmedBy,
     confirmedAtMs: row.confirmedAt.getTime(),
+    appliedScoringSnapshot: row.appliedScoringSnapshot
+      ? normalizeScoringRules(row.appliedScoringSnapshot)
+      : undefined,
     placements: row.placements.map((p) => ({
       participantId: p.participantId,
       rank: p.rank,
@@ -100,6 +104,12 @@ export async function confirmOfficialResultInDb(input: {
       };
     }
 
+    const tournament = await tx.tournament.findUnique({
+      where: { id: input.tournamentId },
+      select: { scoringRules: true },
+    });
+    const effectiveRules = input.rules ?? normalizeScoringRules(tournament?.scoringRules);
+
     const participants = await tx.matchParticipant.findMany({
       where: { matchId: input.matchId, status: "active" },
       select: { id: true },
@@ -113,7 +123,7 @@ export async function confirmOfficialResultInDb(input: {
       origin: input.origin,
       actor: input.actor,
       atMs: Date.now(),
-      rules: input.rules,
+      rules: effectiveRules,
       hasBlockingIssues: input.hasBlockingIssues,
     });
     if (!outcome.ok) return outcome;
@@ -127,6 +137,9 @@ export async function confirmOfficialResultInDb(input: {
         origin: outcome.value.origin,
         confirmedBy: outcome.value.confirmedBy,
         confirmedAt: new Date(outcome.value.confirmedAtMs),
+        appliedScoringSnapshot: outcome.value.appliedScoringSnapshot
+          ? (outcome.value.appliedScoringSnapshot as unknown as Prisma.InputJsonValue)
+          : undefined,
         placements: {
           create: outcome.value.placements.map((p) => ({
             participantId: p.participantId,
@@ -165,11 +178,13 @@ export async function correctOfficialResultInDb(input: {
     }
 
     const current = toDomainResult(latestRow);
+    // Preserve the scoring rules applied when the match was originally confirmed unless explicitly overridden
+    const effectiveRules = input.rules ?? current.appliedScoringSnapshot;
     const outcome = applyCorrection(current, input.newOrder, {
       reason: input.reason,
       actor: input.actor,
       atMs: Date.now(),
-      rules: input.rules,
+      rules: effectiveRules,
     });
     if (!outcome.ok) return outcome;
 
@@ -184,6 +199,9 @@ export async function correctOfficialResultInDb(input: {
         origin: result.origin,
         confirmedBy: result.confirmedBy,
         confirmedAt: new Date(result.confirmedAtMs),
+        appliedScoringSnapshot: result.appliedScoringSnapshot
+          ? (result.appliedScoringSnapshot as unknown as Prisma.InputJsonValue)
+          : undefined,
         placements: {
           create: result.placements.map((p) => ({
             participantId: p.participantId,

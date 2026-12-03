@@ -186,6 +186,58 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
           </div>
         )}
       </div>
+
+      {/* Live Telemetry Standings Strip (shown only when Mejichan/bridge reports live race standings) */}
+      {data.liveRace && data.liveRace.standings.length > 0 && (
+        <div
+          className="mt-2 px-4 py-2 rounded-xl flex items-center justify-between gap-4 backdrop-blur-md"
+          style={{
+            backgroundColor: "rgba(9, 8, 13, 0.88)",
+            border: "1px solid rgba(255, 255, 255, 0.12)",
+          }}
+        >
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="text-[11px] font-black font-display uppercase tracking-widest text-amber-300">
+              LIVE ORDER
+            </span>
+            {data.liveRace.simulated && (
+              <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                SIMULATED
+              </span>
+            )}
+            {data.liveRace.stale && (
+              <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-red-500/20 text-red-300 border border-red-400/40">
+                STALE
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3 overflow-hidden">
+            {data.liveRace.standings.slice(0, 6).map((s) => {
+              const runner = data.liveRace?.runners.find((r) => r.gate === s.gate);
+              return (
+                <div
+                  key={s.gate}
+                  className="px-2.5 py-1 rounded-lg flex items-center gap-1.5 text-xs font-bold shrink-0"
+                  style={{
+                    backgroundColor:
+                      s.rank === 1 ? "rgba(250, 204, 21, 0.18)" : "rgba(255, 255, 255, 0.06)",
+                    border:
+                      s.rank === 1
+                        ? "1px solid rgba(250, 204, 21, 0.45)"
+                        : "1px solid rgba(255, 255, 255, 0.08)",
+                  }}
+                >
+                  <span className="font-mono font-black text-amber-300">#{s.rank}</span>
+                  <span className="text-white truncate max-w-[120px]">
+                    {runner?.charaName ?? `Gate ${s.gate}`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

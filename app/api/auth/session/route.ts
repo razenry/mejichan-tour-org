@@ -52,11 +52,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: "Signing secret unavailable" }, { status: 503 });
   }
 
+  const isHttps =
+    req.nextUrl.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
   const res = NextResponse.json({ success: true, actor: parsed.data.actor });
   res.cookies.set(OPERATOR_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps,
     path: "/",
     maxAge: 12 * 60 * 60,
   });

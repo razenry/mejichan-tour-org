@@ -158,11 +158,61 @@ export const CustomThemeSchema = z.object({
   border: HexColorSchema.optional(),
 });
 
+export const BigThreeSlotSchema = z.object({
+  slot: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  id: z.string().min(1).max(120),
+  charaName: z.string().min(1).max(120),
+  trainerName: z.string().min(1).max(120),
+  teamName: z.string().max(80).optional().nullable(),
+  teamColor: z.string().max(24).optional().nullable(),
+  outfitName: z.string().max(120).optional().nullable(),
+  portraitUrl: z.string().max(512).optional().nullable(),
+  runningStyle: z.string().max(32).optional().nullable(),
+  source: z.enum(["room_roster", "match_roster"]),
+  viewerId: z.number().int().optional().nullable(),
+  charaId: z.number().int().optional().nullable(),
+  cardId: z.number().int().optional().nullable(),
+  participantId: z.string().optional().nullable(),
+});
+
+export const PreRaceBigThreeSchema = z.object({
+  matchId: z.string().optional().nullable(),
+  roomId: z.string().optional().nullable(),
+  selectionMethod: z.enum(["manual", "random", "seeded"]).default("manual"),
+  selectedAt: z.string(),
+  confirmedBy: z.string().min(1).max(64),
+  entries: z.array(BigThreeSlotSchema).min(1).max(3),
+});
+
+export const ScoringRulesSchema = z.object({
+  version: z.number().int().min(1).optional(),
+  pointsByRank: z.array(z.number().int().min(0).max(1000)).min(1).max(18),
+  defaultPoints: z.number().int().min(0).max(1000).default(0),
+  dnfPoints: z.number().int().min(0).max(1000).optional().default(0),
+  dqPoints: z.number().int().min(0).max(1000).optional().default(0),
+});
+
+export const PresentationModeSchema = z.enum([
+  "idle",
+  "lobby",
+  "pre_race_spotlight",
+  "live",
+  "result",
+  "post_race_spotlight",
+  "standings",
+  "next_match",
+  "profile",
+  "spotlight",
+]);
+
 // Pure partial update schema (ZERO .default() calls so omitted fields stay undefined!)
 export const OverlaySettingsUpdateSchema = z.object({
   tournamentId: z.string().min(1).optional(),
   currentMatchId: z.string().optional().nullable(),
-  overlayMode: z.enum(["lobby", "live", "result", "profile", "spotlight"]).optional(),
+  overlayMode: PresentationModeSchema.optional(),
+  preRaceBigThree: PreRaceBigThreeSchema.optional().nullable(),
+  idleAnnouncement: z.string().max(240).optional().nullable(),
+  idleShowStandings: z.boolean().optional(),
   focusedCharacterId: z.string().optional().nullable(),
   focusedPlayerId: z.string().optional().nullable(),
   showRosterPanel: z.boolean().optional(),

@@ -4,6 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { OverlaySettingsUpdateSchema } from "@/lib/validations";
 import { spotlightConfigInclude } from "@/app/api/spotlight/route";
 import { realtimeHub } from "@/lib/events";
+import { raceSessionStore } from "@/lib/race-engine/sessionStore";
+import { liveStandings } from "@/lib/race-engine/state";
+import { getLatestOfficialResult } from "@/lib/race-engine/repository";
+import { computeStandings, type OfficialResult } from "@/lib/race-engine/results";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +89,7 @@ export async function GET(
       overlaySettings = await prisma.overlaySettings.create({
         data: {
           tournamentId,
-          overlayMode: "lobby",
+          overlayMode: "idle",
           showRosterPanel: true,
           showEventHeader: true,
           showTournamentHeader: true,
@@ -96,26 +100,143 @@ export async function GET(
       });
     }
 
-    const [focusedCharacter, focusedPlayer, activeSpotlightConfig] = await Promise.all([
-      overlaySettings.focusedCharacterId
-        ? prisma.umaCharacter.findUnique({ where: { id: overlaySettings.focusedCharacterId } })
-        : Promise.resolve(null),
-      overlaySettings.focusedPlayerId
-        ? prisma.player.findUnique({
-            where: { id: overlaySettings.focusedPlayerId },
-            include: { teamMembers: { include: { team: true } } },
-          })
-        : Promise.resolve(null),
-      overlaySettings.activeSpotlightConfigId
-        ? prisma.spotlightConfiguration.findUnique({
-            where: { id: overlaySettings.activeSpotlightConfigId },
-            include: spotlightConfigInclude,
-          })
-        : prisma.spotlightConfiguration.findFirst({
-            where: { tournamentId, isActive: true },
-            include: spotlightConfigInclude,
-          }),
-    ]);
+    const [focusedCharacter, focusedPlayer, activeSpotlightConfig, officialResult, upcomingMatches, allOfficialRows] =
+      await Promise.all([
+        overlaySettings.focusedCharacterId
+          ? prisma.umaCharacter.findUnique({ where: { id: overlaySettings.focusedCharacterId } })
+          : Promise.resolve(null),
+        overlaySettings.focusedPlayerId
+          ? prisma.player.findUnique({
+              where: { id: overlaySettings.focusedPlayerId },
+              include: { teamMembers: { include: { team: true } } },
+            })
+          : Promise.resolve(null),
+        overlaySettings.activeSpotlightConfigId
+          ? prisma.spotlightConfiguration.findUnique({
+              where: { id: overlaySettings.activeSpotlightConfigId },
+              include: spotlightConfigInclude,
+            })
+          : prisma.spotlightConfiguration.findFirst({
+              where: { tournamentId, isActive: true },
+              include: spotlightConfigInclude,
+            }),
+        overlaySettings.currentMatchId
+          ? getLatestOfficialResult(overlaySettings.currentMatchId)
+          : Promise.resolve(null),
+        prisma.match.findMany({
+          where: {
+            group: { tournamentId },
+            status: { in: ["Upcoming", "Ready", "Preparing", "Live"] },
+          },
+          orderBy: [{ group: { order: "asc" } }, { matchNumber: "asc" }],
+          take: 3,
+          include: {
+            group: true,
+            matchTeams: {
+              orderBy: { order: "asc" },
+              include: { team: true },
+            },
+          },
+        }),
+        prisma.officialMatchResult.findMany({
+          where: { tournamentId },
+          include: { placements: true },
+        }),
+      ]);
+
+    const nextMatch =
+      upcomingMatches.find((m) => m.id !== overlaySettings.currentMatchId) ??
+      upcomingMatches[0] ??
+      null;
+
+    // Build compact team standings preview for Idle overlay from official results only
+    let standingsPreview: Array<{
+      rank: number;
+      teamId: string;
+      teamName: string;
+      shortName: string | null;
+      color: string;
+      totalPoints: number;
+      firsts: number;
+    }> = [];
+    if (allOfficialRows.length > 0) {
+      const participants = await prisma.matchParticipant.findMany({
+        where: { match: { group: { tournamentId } } },
+        select: { id: true, teamId: true },
+      });
+      const teamByParticipant = new Map(participants.map((p) => [p.id, p.teamId]));
+      const domainResults: OfficialResult[] = allOfficialRows.map((r) => ({
+        matchId: r.matchId,
+        version: r.version,
+        status: "OFFICIAL",
+        origin: r.origin === "telemetry_confirmed" ? "telemetry_confirmed" : "manual",
+        confirmedBy: r.confirmedBy,
+        confirmedAtMs: r.confirmedAt.getTime(),
+        placements: r.placements.map((p) => ({
+          participantId: p.participantId,
+          rank: p.rank,
+          points: p.points,
+        })),
+      }));
+      const teamMap = new Map(overlaySettings.tournament.teams.map((t) => [t.id, t]));
+      standingsPreview = computeStandings(
+        domainResults,
+        (pid) => teamByParticipant.get(pid) ?? "unknown",
+      )
+        .filter((r) => r.entityId !== "unknown")
+        .slice(0, 6)
+        .map((row) => {
+          const team = teamMap.get(row.entityId);
+          return {
+            rank: row.rank,
+            teamId: row.entityId,
+            teamName: team?.name ?? row.entityId,
+            shortName: team?.shortName ?? null,
+            color: team?.color ?? "#E11D48",
+            totalPoints: row.totalPoints,
+            firsts: row.firsts,
+          };
+        });
+    }
+
+    // Hybrid Spectator Guardrail: NEVER publish an unconfirmed Mejichan room to the live OBS overlay!
+    const raceState = raceSessionStore.getState(tournamentId);
+    const confirmedRoom =
+      raceState.room && raceState.room.confirmationStatus === "CONFIRMED"
+        ? {
+            roomId: raceState.room.roomId,
+            roomName: raceState.room.roomName,
+            entryNum: raceState.room.entryNum,
+            currentEntryNum: raceState.room.currentEntryNum,
+            isLocalSpectator: raceState.room.isLocalSpectator,
+            associatedMatchId: raceState.room.associatedMatchId,
+            rosterLocked: raceState.room.rosterLocked,
+            // Once race starts, serve the frozen lockedRoster so lobby changes never mutate live roster!
+            participants: raceState.room.rosterLocked && raceState.room.lockedRoster
+              ? raceState.room.lockedRoster
+              : raceState.room.participants,
+          }
+        : null;
+
+    const liveRace = {
+      status: raceState.status,
+      simulated: raceState.simulated,
+      stale: raceState.stale,
+      raceKey: raceState.raceKey,
+      courseDistance: raceState.courseDistance,
+      standings: liveStandings(raceState),
+      runners: Object.values(raceState.runners).map((r) => ({
+        gate: r.identity.gate,
+        charaName: r.identity.charaName,
+        trainerName: r.identity.trainerName ?? null,
+        charaId: r.identity.charaId ?? null,
+        curOrder: r.frame?.curOrder ?? null,
+        distance: r.frame?.distance ?? null,
+        phase: r.frame?.phase ?? null,
+        finished: r.finished,
+        finishOrder: r.finishOrder,
+      })),
+    };
 
     return NextResponse.json({
       success: true,
@@ -124,6 +245,11 @@ export async function GET(
         focusedCharacter,
         focusedPlayer,
         activeSpotlightConfig,
+        confirmedRoom,
+        liveRace,
+        officialResult,
+        nextMatch,
+        standingsPreview,
       },
     });
   } catch (error) {
@@ -195,6 +321,13 @@ export async function POST(
         ? Prisma.JsonNull
         : (validated.perOverlayAnimations as Prisma.InputJsonValue);
 
+    const preRaceBigThreeValue =
+      validated.preRaceBigThree === undefined
+        ? undefined
+        : validated.preRaceBigThree === null
+        ? Prisma.JsonNull
+        : (validated.preRaceBigThree as Prisma.InputJsonValue);
+
     // Priority Safety Rule: switching to Live Race or Result pauses active Spotlight autoplay
     // so a slideshow can never unexpectedly override a higher-priority broadcast scene.
     if (validated.overlayMode === "live" || validated.overlayMode === "result") {
@@ -251,6 +384,11 @@ export async function POST(
           validated.activeSpotlightConfigId !== undefined
             ? validated.activeSpotlightConfigId
             : undefined,
+        preRaceBigThree: preRaceBigThreeValue,
+        idleAnnouncement:
+          validated.idleAnnouncement !== undefined ? validated.idleAnnouncement : undefined,
+        idleShowStandings:
+          validated.idleShowStandings !== undefined ? validated.idleShowStandings : undefined,
         animationsEnabled:
           validated.animationsEnabled !== undefined ? validated.animationsEnabled : undefined,
         idleAnimationsEnabled:
@@ -318,6 +456,12 @@ export async function POST(
             ? Prisma.JsonNull
             : (validated.overlayCustomTheme as Prisma.InputJsonValue),
         activeSpotlightConfigId: validated.activeSpotlightConfigId || null,
+        preRaceBigThree:
+          validated.preRaceBigThree === undefined || validated.preRaceBigThree === null
+            ? Prisma.JsonNull
+            : (validated.preRaceBigThree as Prisma.InputJsonValue),
+        idleAnnouncement: validated.idleAnnouncement ?? null,
+        idleShowStandings: validated.idleShowStandings ?? true,
         animationsEnabled: validated.animationsEnabled ?? true,
         idleAnimationsEnabled: validated.idleAnimationsEnabled ?? true,
         floatingAnimationsEnabled: validated.floatingAnimationsEnabled ?? true,

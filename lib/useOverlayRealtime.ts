@@ -8,13 +8,9 @@ import type {
   PerOverlayAnimationsMap,
   TransitionStyle,
 } from "@/lib/animations";
-import type {
-  LayoutPreset,
-  OverlayAlignment,
-  ParticipantDisplayMode,
-  SizeToken,
-  SpacingToken,
-} from "@/lib/overlayLayout";
+import type { RoomParticipant } from "@/lib/telemetry/schema";
+import type { PresentationMode, PreRaceBigThreeState } from "@/lib/race-engine/presentation";
+import type { OfficialResult } from "@/lib/race-engine/results";
 
 export interface SpotlightSkillDTO {
   id: string;
@@ -166,11 +162,86 @@ export interface SpotlightConfigDTO {
   entries: SpotlightEntryDTO[];
 }
 
+import type {
+  LayoutPreset,
+  OverlayAlignment,
+  ParticipantDisplayMode,
+  SizeToken,
+  SpacingToken,
+} from "@/lib/overlayLayout";
+
+export interface ConfirmedRoomOverlayDTO {
+  roomId: string;
+  roomName: string | null;
+  entryNum: number | null;
+  currentEntryNum: number | null;
+  isLocalSpectator: boolean;
+  associatedMatchId: string | null;
+  rosterLocked: boolean;
+  participants: RoomParticipant[];
+}
+
+export interface LiveRaceOverlayDTO {
+  status: string;
+  simulated: boolean;
+  stale: boolean;
+  raceKey: string | null;
+  courseDistance: number | null;
+  standings: Array<{ gate: number; rank: number; basis: "curOrder" | "distance" }>;
+  runners: Array<{
+    gate: number;
+    charaName: string;
+    trainerName: string | null;
+    charaId: number | null;
+    curOrder: number | null;
+    distance: number | null;
+    phase: string | null;
+    finished: boolean;
+    finishOrder: number | null;
+  }>;
+}
+
+export interface StandingsPreviewItemDTO {
+  rank: number;
+  teamId: string;
+  teamName: string;
+  shortName: string | null;
+  color: string;
+  totalPoints: number;
+  firsts: number;
+}
+
+export interface NextMatchSummaryDTO {
+  id: string;
+  matchNumber: number;
+  title: string | null;
+  status: string;
+  raceType: string;
+  trackName: string;
+  distance: number;
+  surface?: string | null;
+  weather: string;
+  trackCondition: string;
+  group: { id: string; name: string };
+  matchTeams: Array<{
+    id: string;
+    team: { id: string; name: string; shortName?: string | null; color: string };
+  }>;
+}
+
 export interface OverlayData {
   id: string;
   tournamentId: string;
   currentMatchId: string | null;
-  overlayMode: "lobby" | "live" | "result" | "profile" | "spotlight";
+  overlayMode: PresentationMode;
+  preRaceBigThree?: PreRaceBigThreeState | null;
+  idleAnnouncement?: string | null;
+  idleShowStandings?: boolean;
+  confirmedRoom?: ConfirmedRoomOverlayDTO | null;
+  liveRace?: LiveRaceOverlayDTO | null;
+  officialResult?: OfficialResult | null;
+  nextMatch?: NextMatchSummaryDTO | null;
+  standingsPreview?: StandingsPreviewItemDTO[];
   focusedCharacterId: string | null;
   focusedPlayerId: string | null;
   showRosterPanel: boolean;
@@ -500,9 +571,23 @@ export function useOverlayRealtime(tournamentId: string) {
       sse.onmessage = (e) => {
         try {
           const event = JSON.parse(e.data);
-          if (event && event.type !== "connected" && mountedRef.current) {
-            scheduleFetch();
+          if (!event || !mountedRef.current || event.type === "connected") return;
+          if (event.type === "race_frame" && event.payload?.standings) {
+            setData((prev) =>
+              prev && prev.liveRace
+                ? {
+                    ...prev,
+                    liveRace: {
+                      ...prev.liveRace,
+                      status: event.payload.status ?? prev.liveRace.status,
+                      standings: event.payload.standings,
+                    },
+                  }
+                : prev,
+            );
+            return;
           }
+          scheduleFetch();
         } catch {
           // Heartbeat or ping
         }

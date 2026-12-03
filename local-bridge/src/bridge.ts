@@ -195,7 +195,24 @@ export function startBridgeServer(config: BridgeConfig) {
         const raw = Buffer.concat(chunks).toString("utf8");
         const accepted = core.acceptRaw(raw);
         if (!accepted.ok) {
+          console.warn(`[race-bridge] rejected payload: ${accepted.error}`);
           return sendJson(400, { ok: false, error: accepted.error });
+        }
+        if (!accepted.duplicate) {
+          try {
+            const parsed = JSON.parse(raw) as { type?: string; room?: { roomId?: string; isLocalSpectator?: boolean; localJoinType?: number | null; participants?: unknown[] }; raceKey?: string };
+            if (parsed.type && parsed.type !== "frame" && parsed.type !== "heartbeat") {
+              const extra =
+                parsed.room
+                  ? ` room=#${parsed.room.roomId} spec=${parsed.room.isLocalSpectator} jt=${parsed.room.localJoinType} users=${parsed.room.participants?.length ?? 0}`
+                  : parsed.raceKey
+                  ? ` race=${parsed.raceKey}`
+                  : "";
+              console.log(`[race-bridge] rx ${parsed.type}${extra}`);
+            }
+          } catch {
+            // already validated by acceptRaw
+          }
         }
         void core.flush();
         return sendJson(202, { ok: true, duplicate: accepted.duplicate });
