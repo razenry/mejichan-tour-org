@@ -2,6 +2,7 @@
 
 import { use } from "react";
 import { useOverlayRealtime } from "@/lib/useOverlayRealtime";
+import { resolveOverlayAnimation, type OverlayAnimationKey } from "@/lib/animations";
 import { OverlayTransitionWrapper } from "@/components/overlay/OverlayTransitionWrapper";
 import { LobbyOverlay } from "@/components/overlay/LobbyOverlay";
 import { LiveOverlay } from "@/components/overlay/LiveOverlay";
@@ -21,6 +22,17 @@ export default function DynamicOverlayPage({
   if (!data) {
     return null;
   }
+
+  const overlayKey: OverlayAnimationKey =
+    data.overlayMode === "live"
+      ? "live"
+      : data.overlayMode === "result"
+      ? "result"
+      : data.overlayMode === "spotlight" || data.overlayMode === "profile"
+      ? "spotlight"
+      : "lobby";
+
+  const anim = resolveOverlayAnimation(data, overlayKey);
 
   const renderScene = () => {
     switch (data.overlayMode) {
@@ -44,11 +56,12 @@ export default function DynamicOverlayPage({
   return (
     <OverlayTransitionWrapper
       transitionKey={transitionKey}
-      enabled={data.animationsEnabled ?? true}
-      reducedMotion={data.reducedMotion ?? false}
-      styleType={data.transitionStyle || "fade-slide"}
-      durationMs={data.transitionDurationMs ?? 450}
-      intensity={data.animationIntensity || "normal"}
+      enabled={anim.transitionsEnabled}
+      idleEnabled={anim.idleEnabled}
+      reducedMotion={anim.reducedMotion}
+      styleType={anim.transitionStyle}
+      durationMs={anim.durationMs}
+      intensity={anim.intensity}
     >
       {renderScene()}
     </OverlayTransitionWrapper>

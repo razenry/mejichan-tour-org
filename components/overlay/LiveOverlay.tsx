@@ -8,6 +8,7 @@ import {
   resolveEffectiveDisplayMode,
 } from "@/lib/overlayLayout";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
+import { resolveOverlayAnimation } from "@/lib/animations";
 import { Trophy, Flame } from "lucide-react";
 
 interface LiveOverlayProps {
@@ -38,11 +39,14 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
   const { participants } = extractMatchParticipants(data);
   const align = getAlignmentClasses(data.overlayAlign || "bottom-left");
 
-  const animationsOn = (data.animationsEnabled ?? true) && !(data.reducedMotion ?? false);
+  // Race Roster Stability Exception: anim.idleEnabled is ALWAYS false for Live Race
+  const anim = resolveOverlayAnimation(data, "live");
 
   return (
     <div
-      data-animations={animationsOn ? "on" : "off"}
+      data-animations={anim.transitionsEnabled ? "on" : "off"}
+      data-idle="off"
+      data-race-roster="stable"
       className={`${viewportClass} flex flex-col justify-between pointer-events-none select-none`}
       style={{
         backgroundColor: data.opaqueBackground ? theme.background : "transparent",
@@ -176,7 +180,7 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
         className={`flex-1 min-h-0 w-full flex ${align.justify} ${align.items} pt-3`}
       >
         {showRoster && effectiveMode && participants.length > 0 && (
-          <div className={animationsOn ? "uma-roster-once" : ""}>
+          <div className={anim.transitionsEnabled ? "uma-roster-once" : ""}>
             <CompactRosterContent data={data} theme={theme} />
           </div>
         )}

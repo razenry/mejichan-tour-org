@@ -8,6 +8,7 @@ import {
   resolveEffectiveDisplayMode,
 } from "@/lib/overlayLayout";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
+import { resolveOverlayAnimation } from "@/lib/animations";
 import { Sun, Cloud, CloudRain, Snowflake, Trophy } from "lucide-react";
 
 interface LobbyOverlayProps {
@@ -76,11 +77,15 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
     }
   };
 
-  const animationsOn = (data.animationsEnabled ?? true) && !(data.reducedMotion ?? false);
+  const anim = resolveOverlayAnimation(
+    data,
+    effectiveMode === "individual" ? "individual" : "lobby"
+  );
 
   return (
     <div
-      data-animations={animationsOn ? "on" : "off"}
+      data-animations={anim.transitionsEnabled ? "on" : "off"}
+      data-idle={anim.idleEnabled ? "on" : "off"}
       className={`${viewportClass} flex ${align.justify} ${align.items} select-none`}
       style={{
         backgroundColor: data.opaqueBackground ? theme.background : "transparent",

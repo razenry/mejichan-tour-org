@@ -3,6 +3,7 @@
 import Image from "next/image";
 import type { OverlayData } from "@/lib/useOverlayRealtime";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
+import { resolveOverlayAnimation } from "@/lib/animations";
 import { Sparkles, User, Ruler, Weight, Star, AlertTriangle, Shield } from "lucide-react";
 
 interface ProfileOverlayProps {
@@ -24,6 +25,7 @@ export function ProfileOverlay({ data }: ProfileOverlayProps) {
       : "overlay-viewport";
 
   const is720p = data.canvasPreset === "720p";
+  const anim = resolveOverlayAnimation(data, "spotlight");
 
   if (!char) {
     return (
@@ -52,6 +54,8 @@ export function ProfileOverlay({ data }: ProfileOverlayProps) {
 
   return (
     <div
+      data-animations={anim.transitionsEnabled ? "on" : "off"}
+      data-idle={anim.idleEnabled ? "on" : "off"}
       className={`${viewportClass} flex items-center justify-center select-none`}
       style={{
         padding: is720p ? "20px" : "36px",
@@ -137,7 +141,9 @@ export function ProfileOverlay({ data }: ProfileOverlayProps) {
               }}
             >
               <div
-                className="absolute inset-0 opacity-20 blur-3xl pointer-events-none"
+                className={`absolute inset-0 blur-3xl pointer-events-none ${
+                  anim.idleEnabled ? "uma-idle-glow" : "opacity-20"
+                }`}
                 style={{ backgroundColor: char.colorMain || theme.primary }}
               />
 
@@ -147,7 +153,7 @@ export function ProfileOverlay({ data }: ProfileOverlayProps) {
                   alt={char.nameEn}
                   fill
                   sizes="340px"
-                  className="object-contain p-4"
+                  className={`object-contain p-4 ${anim.idleEnabled ? "uma-idle-float" : ""}`}
                   priority
                 />
               ) : (

@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-
-export type TransitionStyle = "fade" | "fade-slide" | "scale" | "reveal" | "blur";
-export type AnimationIntensity = "subtle" | "normal" | "expressive";
+import type { AnimationIntensity, TransitionStyle } from "@/lib/animations";
 
 interface OverlayTransitionWrapperProps {
   /** Changing this key triggers a smooth exit → swap → entrance transition */
   transitionKey: string;
   enabled?: boolean;
+  idleEnabled?: boolean;
   reducedMotion?: boolean;
   styleType?: TransitionStyle;
   durationMs?: number;
@@ -17,16 +16,16 @@ interface OverlayTransitionWrapperProps {
 }
 
 /**
- * Reusable OBS overlay transition lifecycle controller:
- * 1. Keeps content live with zero stale flash.
- * 2. When transitionKey changes, runs a short exit animation, swaps to the latest
- *    children, then runs the entrance animation.
- * 3. Cleans up all timers safely and falls back immediately to instant swap when
- *    animations are disabled or reduced motion is active — never leaves a blank screen.
+ * Reusable global OBS overlay transition lifecycle controller:
+ * 1. Detects current vs requested destination key.
+ * 2. Plays exit animation, safely swaps to the latest children, plays entrance animation.
+ * 3. Handles rapid switching by cancelling superseded timers without blank frames or stale content.
+ * 4. Keeps idle animation state (data-idle) independent from transitions (data-animations).
  */
 export function OverlayTransitionWrapper({
   transitionKey,
   enabled = true,
+  idleEnabled = true,
   reducedMotion = false,
   styleType = "fade-slide",
   durationMs = 420,
@@ -42,22 +41,23 @@ export function OverlayTransitionWrapper({
     latestChildrenRef.current = children;
   }, [children]);
 
-  const shouldAnimate = enabled && !reducedMotion;
-  const safeDuration = Math.max(150, Math.min(1200, durationMs));
-  const exitDuration = Math.max(120, Math.round(safeDuration * 0.55));
+  const shouldTransition = enabled && !reducedMotion;
+  const shouldIdle = idleEnabled && !reducedMotion;
+  const safeDuration = Math.max(180, Math.min(1000, durationMs));
+  const exitDuration = Math.max(120, Math.round(safeDuration * 0.52));
 
-  // Keep same-key live updates instant without re-triggering exit/enter
+  // Keep live data updates within the same scene instant
   useEffect(() => {
     if (transitionKey === renderedKey) {
       queueMicrotask(() => setRenderedChildren(children));
     }
   }, [children, transitionKey, renderedKey]);
 
-  // Handle overlay scene swap lifecycle
+  // Execute exit → swap → enter lifecycle on scene/slide change
   useEffect(() => {
     if (transitionKey === renderedKey) return;
 
-    if (!shouldAnimate) {
+    if (!shouldTransition) {
       queueMicrotask(() => {
         setRenderedKey(transitionKey);
         setRenderedChildren(latestChildrenRef.current);
@@ -77,12 +77,12 @@ export function OverlayTransitionWrapper({
     return () => {
       clearTimeout(swapTimer);
     };
-  }, [transitionKey, renderedKey, shouldAnimate, exitDuration]);
+  }, [transitionKey, renderedKey, shouldTransition, exitDuration]);
 
-  const distPx = intensity === "subtle" ? "8px" : intensity === "expressive" ? "26px" : "16px";
+  const distPx = intensity === "subtle" ? "10px" : intensity === "expressive" ? "26px" : "16px";
   const scaleFrom = intensity === "subtle" ? "0.985" : intensity === "expressive" ? "0.93" : "0.96";
 
-  const animClass = !shouldAnimate
+  const animClass = !shouldTransition
     ? ""
     : phase === "exit"
     ? `uma-anim-exit-${styleType}`
@@ -92,7 +92,8 @@ export function OverlayTransitionWrapper({
 
   return (
     <div
-      data-animations={shouldAnimate ? "on" : "off"}
+      data-animations={shouldTransition ? "on" : "off"}
+      data-idle={shouldIdle && phase !== "exit" ? "on" : "off"}
       className={animClass}
       style={
         {

@@ -4,6 +4,7 @@ import Image from "next/image";
 import type { OverlayData } from "@/lib/useOverlayRealtime";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
 import { resolveEffectiveDisplayMode } from "@/lib/overlayLayout";
+import { resolveOverlayAnimation } from "@/lib/animations";
 import { Trophy, Award, Timer, Activity, ShieldCheck } from "lucide-react";
 
 interface ResultOverlayProps {
@@ -81,8 +82,13 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
     if (rank === 1) {
       return (
         <div
-          className="w-8 h-8 rounded-full flex items-center justify-center font-extrabold font-display text-sm shrink-0"
-          style={{ backgroundColor: "#E9BD54", color: "#1A2720", border: "1.5px solid #D4A130" }}
+          className="uma-idle-breathe w-8 h-8 rounded-full flex items-center justify-center font-extrabold font-display text-sm shrink-0"
+          style={{
+            backgroundColor: "#E9BD54",
+            color: "#1A2720",
+            border: "1.5px solid #D4A130",
+            boxShadow: "0 0 14px rgba(233, 189, 84, 0.45)",
+          }}
         >
           1
         </div>
@@ -122,11 +128,12 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
     );
   };
 
-  const animationsOn = (data.animationsEnabled ?? true) && !(data.reducedMotion ?? false);
+  const anim = resolveOverlayAnimation(data, "result");
 
   return (
     <div
-      data-animations={animationsOn ? "on" : "off"}
+      data-animations={anim.transitionsEnabled ? "on" : "off"}
+      data-idle={anim.idleEnabled ? "on" : "off"}
       className={`${viewportClass} flex items-center justify-center select-none`}
       style={{
         padding: is720p ? "20px" : "36px",
