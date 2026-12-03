@@ -16,6 +16,7 @@ import {
   Layers,
   Flame,
   Users,
+  Activity,
 } from "lucide-react";
 
 interface AdminNavProps {
@@ -47,6 +48,12 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
       href: "/admin/matches",
       icon: Swords,
       active: pathname.startsWith("/admin/matches"),
+    },
+    {
+      label: "Race Control",
+      href: "/admin/race-control",
+      icon: Activity,
+      active: pathname.startsWith("/admin/race-control"),
     },
   ];
 
@@ -326,6 +333,20 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                       desc: "Spotlight view for single Uma Musume character with verified API data",
                       path: `/overlay/${tournamentId}/profile`,
                       badge: "Spotlight",
+                    },
+                    {
+                      key: "standings",
+                      title: "Tournament Standings",
+                      desc: "Live cumulative team & player points from confirmed official results",
+                      path: `/overlay/${tournamentId}/standings`,
+                      badge: "Standings",
+                    },
+                    {
+                      key: "next-match",
+                      title: "Next Match Introduction",
+                      desc: "Upcoming match preview with track, distance & conditions",
+                      path: `/overlay/${tournamentId}/next-match`,
+                      badge: "Intermission",
                     },
                   ].map((item) => {
                     const isCopied = copiedKey === item.key;

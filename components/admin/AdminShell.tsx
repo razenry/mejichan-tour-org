@@ -18,6 +18,7 @@ import {
   Eye,
   Palette,
   BookOpen,
+  Activity,
 } from "lucide-react";
 
 interface AdminShellProps {
@@ -82,6 +83,12 @@ export function AdminShell({
       href: "/admin/matches",
       icon: Swords,
       active: pathname.startsWith("/admin/matches"),
+    },
+    {
+      label: "Race Control",
+      href: "/admin/race-control",
+      icon: Activity,
+      active: pathname.startsWith("/admin/race-control"),
     },
     {
       label: "Profiles & Spotlight",
