@@ -396,14 +396,27 @@ export function useOverlayRealtime(tournamentId: string) {
   const lastText = useRef("");
   const inflight = useRef(false);
   const connectedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
 
   const fetchOverlay = useCallback(async () => {
-    if (!tournamentId || inflight.current) return;
+    if (!tournamentId || inflight.current || !mountedRef.current) return;
+    if (typeof document !== "undefined" && document.hidden) return;
     inflight.current = true;
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const res = await fetch(`/api/overlay/${tournamentId}`, { cache: "no-store" });
-      if (!res.ok) return;
+      const res = await fetch(`/api/overlay/${tournamentId}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        if (mountedRef.current) setConnectionStatus("error");
+        return;
+      }
       const text = await res.text();
+      if (!mountedRef.current) return;
+      if (!connectedRef.current) setConnectionStatus("connected");
       // Skip JSON.parse + re-render when nothing changed (big payload, frequent polls)
       if (text === lastText.current) return;
       const json = JSON.parse(text);
@@ -412,8 +425,19 @@ export function useOverlayRealtime(tournamentId: string) {
         setData(json.data);
       }
     } catch (err) {
-      console.error("Failed to fetch overlay data:", err);
+      // Ignore expected aborts / transient network hiccups (e.g. HMR reload, iframe refresh, offline)
+      if (controller.signal.aborted || !mountedRef.current) return;
+      setConnectionStatus("error");
+      const isNetworkAbort =
+        err instanceof TypeError ||
+        (err instanceof DOMException && err.name === "AbortError");
+      if (!isNetworkAbort) {
+        console.warn("Overlay data parse/fetch warning:", err);
+      }
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       inflight.current = false;
     }
   }, [tournamentId]);
@@ -421,15 +445,22 @@ export function useOverlayRealtime(tournamentId: string) {
   useEffect(() => {
     if (!tournamentId) return;
 
-    let isMounted = true;
+    mountedRef.current = true;
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const scheduleFetch = () => {
       // Coalesce bursts of SSE events into a single request
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
-        if (isMounted) void fetchOverlay();
+        if (mountedRef.current) void fetchOverlay();
       }, 120);
     };
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && mountedRef.current) {
+        scheduleFetch();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     queueMicrotask(() => {
       void fetchOverlay();
@@ -441,14 +472,14 @@ export function useOverlayRealtime(tournamentId: string) {
 
       sse.onopen = () => {
         connectedRef.current = true;
-        setConnectionStatus("connected");
+        if (mountedRef.current) setConnectionStatus("connected");
         scheduleFetch(); // resync anything missed while disconnected
       };
 
       sse.onmessage = (e) => {
         try {
           const event = JSON.parse(e.data);
-          if (event && event.type !== "connected" && isMounted) {
+          if (event && event.type !== "connected" && mountedRef.current) {
             scheduleFetch();
           }
         } catch {
@@ -458,10 +489,10 @@ export function useOverlayRealtime(tournamentId: string) {
 
       sse.onerror = () => {
         connectedRef.current = false;
-        if (isMounted) setConnectionStatus("error");
+        if (mountedRef.current) setConnectionStatus("error");
       };
     } catch {
-      if (isMounted) {
+      if (mountedRef.current) {
         queueMicrotask(() => setConnectionStatus("error"));
       }
     }
@@ -469,6 +500,7 @@ export function useOverlayRealtime(tournamentId: string) {
     // Safety net only: fast while SSE is down, very slow while SSE is healthy.
     let ticks = 0;
     const safety = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       ticks += 1;
       const every = connectedRef.current ? 30 : 4;
       if (ticks >= every) {
@@ -478,7 +510,12 @@ export function useOverlayRealtime(tournamentId: string) {
     }, 1000);
 
     return () => {
-      isMounted = false;
+      mountedRef.current = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
       if (debounce) clearTimeout(debounce);
       if (sse) sse.close();
       clearInterval(safety);
