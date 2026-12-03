@@ -118,11 +118,13 @@ export default function SpotlightAdminPage() {
 
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [previewNonce, setPreviewNonce] = useState(0);
 
   const flash = (msg: string) => {
+    setActionError(null);
     setToast(msg);
-    setTimeout(() => setToast(null), 2400);
+    setTimeout(() => setToast(null), 2600);
   };
 
   const activeTournamentId = tournament?.id ?? "";
@@ -250,9 +252,13 @@ export default function SpotlightAdminPage() {
     }
   };
 
-  const patchConfig = async (payload: Record<string, unknown>, message?: string) => {
-    if (!activeConfig) return;
+  const patchConfig = async (
+    payload: Record<string, unknown>,
+    message?: string
+  ): Promise<boolean> => {
+    if (!activeConfig) return false;
     setSaving(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/spotlight/${activeConfig.id}`, {
         method: "PUT",
@@ -260,11 +266,17 @@ export default function SpotlightAdminPage() {
         body: JSON.stringify(payload),
       });
       const json = await res.json();
-      if (json.success) {
-        await loadConfigs();
-        setPreviewNonce((n) => n + 1);
-        if (message) flash(message);
+      if (!res.ok || !json.success) {
+        setActionError(json.error || "Failed to update Spotlight configuration.");
+        return false;
       }
+      await loadConfigs();
+      setPreviewNonce((n) => n + 1);
+      if (message) flash(message);
+      return true;
+    } catch {
+      setActionError("Network error while updating Spotlight configuration.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -273,14 +285,25 @@ export default function SpotlightAdminPage() {
   const handleDeleteConfig = async () => {
     if (!activeConfig) return;
     if (!window.confirm(`Delete Spotlight configuration "${activeConfig.name}"?`)) return;
-    await fetch(`/api/spotlight/${activeConfig.id}`, { method: "DELETE" });
-    setSelectedConfigId("");
-    await loadConfigs();
-    flash("Spotlight configuration deleted.");
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/spotlight/${activeConfig.id}`, { method: "DELETE" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setActionError(json.error || "Failed to delete Spotlight configuration.");
+        return;
+      }
+      setSelectedConfigId("");
+      await loadConfigs();
+      flash("Spotlight configuration deleted.");
+    } catch {
+      setActionError("Network error while deleting Spotlight configuration.");
+    }
   };
 
   const handleAddPicks = async (picks: SelectedSpotlightPick[]) => {
     if (!activeConfig) return;
+    setActionError(null);
     const res = await fetch("/api/spotlight/entries", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -290,15 +313,16 @@ export default function SpotlightAdminPage() {
       }),
     });
     const json = await res.json();
-    if (!json.success) throw new Error(json.error || "Failed to add entries");
+    if (!res.ok || !json.success) throw new Error(json.error || "Failed to add entries");
     await loadConfigs();
     setPreviewNonce((n) => n + 1);
-    flash(`Added ${json.meta?.addedCount ?? picks.length} Uma variant(s) to Spotlight.`);
+    flash(`Added ${json.meta?.addedCount ?? picks.length} Uma profile(s) to Spotlight.`);
   };
 
   const handleSaveEntry = async () => {
     if (!selectedEntry || !entryDraft) return;
     setSaving(true);
+    setActionError(null);
     try {
       const res = await fetch("/api/spotlight/entries", {
         method: "PUT",
@@ -320,24 +344,39 @@ export default function SpotlightAdminPage() {
         }),
       });
       const json = await res.json();
-      if (json.success) {
-        await loadConfigs();
-        setPreviewNonce((n) => n + 1);
-        flash("Spotlight entry saved.");
+      if (!res.ok || !json.success) {
+        setActionError(json.error || "Failed to save Spotlight entry.");
+        return;
       }
+      await loadConfigs();
+      setPreviewNonce((n) => n + 1);
+      flash("Spotlight entry saved.");
+    } catch {
+      setActionError("Network error while saving Spotlight entry.");
     } finally {
       setSaving(false);
     }
   };
 
   const handleRemoveEntry = async (entryId: string) => {
-    if (!window.confirm("Remove this Uma from Spotlight? (The Uma catalog record is preserved.)")) {
+    if (!window.confirm("Remove this Uma from Spotlight? (The Uma Profile record is preserved.)")) {
       return;
     }
-    await fetch(`/api/spotlight/entries?entryId=${entryId}`, { method: "DELETE" });
-    await loadConfigs();
-    setPreviewNonce((n) => n + 1);
-    flash("Removed from Spotlight.");
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/spotlight/entries?entryId=${entryId}`, { method: "DELETE" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setActionError(json.error || "Failed to remove entry.");
+        return;
+      }
+      if (selectedEntryId === entryId) setSelectedEntryId("");
+      await loadConfigs();
+      setPreviewNonce((n) => n + 1);
+      flash("Removed from Spotlight.");
+    } catch {
+      setActionError("Network error while removing entry.");
+    }
   };
 
   const handleReorderEntry = async (index: number, direction: -1 | 1) => {
@@ -349,16 +388,26 @@ export default function SpotlightAdminPage() {
     next[index] = next[target];
     next[target] = tmp;
 
-    await fetch("/api/spotlight/entries", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        configurationId: activeConfig.id,
-        orders: next.map((e, idx) => ({ entryId: e.id, displayOrder: idx })),
-      }),
-    });
-    await loadConfigs();
-    setPreviewNonce((n) => n + 1);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/spotlight/entries", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          configurationId: activeConfig.id,
+          orders: next.map((e, idx) => ({ entryId: e.id, displayOrder: idx })),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setActionError(json.error || "Failed to reorder entries.");
+        return;
+      }
+      await loadConfigs();
+      setPreviewNonce((n) => n + 1);
+    } catch {
+      setActionError("Network error while reordering entries.");
+    }
   };
 
   const handleQuickCreateSkill = async () => {
@@ -405,18 +454,67 @@ export default function SpotlightAdminPage() {
 
   const handlePublishAndShowOnOBS = async () => {
     if (!tournament || !activeConfig) return;
-    await patchConfig({ status: "published", isActive: true });
-    await fetch(`/api/overlay/${tournament.id}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        overlayMode: "spotlight",
-        activeSpotlightConfigId: activeConfig.id,
-      }),
-    });
-    await refreshTournaments();
-    setPreviewNonce((n) => n + 1);
-    flash("Spotlight published and set active on OBS!");
+    if (entries.length === 0) {
+      setActionError("Select at least one Uma Profile before publishing to OBS.");
+      return;
+    }
+    setActionError(null);
+    const ok = await patchConfig({ status: "published", isActive: true });
+    if (!ok) return;
+
+    try {
+      const res = await fetch(`/api/overlay/${tournament.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          overlayMode: "spotlight",
+          activeSpotlightConfigId: activeConfig.id,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setActionError(json.error || "Spotlight saved, but failed to activate on OBS.");
+        return;
+      }
+      await refreshTournaments();
+      setPreviewNonce((n) => n + 1);
+      flash("Spotlight published and live on OBS!");
+    } catch {
+      setActionError("Network error while activating Spotlight on OBS.");
+    }
+  };
+
+  const handleStopSpotlight = async () => {
+    if (!tournament) return;
+    setActionError(null);
+    setSaving(true);
+    try {
+      if (activeConfig) {
+        await fetch(`/api/spotlight/${activeConfig.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isPaused: true, autoAdvance: false }),
+        });
+      }
+      const res = await fetch(`/api/overlay/${tournament.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ overlayMode: "lobby" }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setActionError(json.error || "Failed to stop Spotlight on OBS.");
+        return;
+      }
+      await loadConfigs();
+      await refreshTournaments();
+      setPreviewNonce((n) => n + 1);
+      flash("Spotlight stopped — OBS returned to Lobby.");
+    } catch {
+      setActionError("Network error while stopping Spotlight.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const publishedCount = entries.filter((e) => e.status === "published").length;
@@ -564,7 +662,7 @@ export default function SpotlightAdminPage() {
                       type="button"
                       disabled={saving}
                       onClick={handlePublishAndShowOnOBS}
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-60"
                       style={{
                         backgroundColor: "var(--theme-primary-deep)",
                         color: "var(--theme-primary-fg)",
@@ -573,10 +671,127 @@ export default function SpotlightAdminPage() {
                       <Radio className="w-3.5 h-3.5" />
                       <span>Publish &amp; Show on OBS</span>
                     </button>
+
+                    {tournament.overlaySettings?.overlayMode === "spotlight" && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={handleStopSpotlight}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                        style={{
+                          backgroundColor: "#FEF2F2",
+                          color: "#B91C1C",
+                          border: "1px solid #FCA5A5",
+                        }}
+                      >
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>Stop Spotlight</span>
+                      </button>
+                    )}
                   </>
                 )}
               </div>
             </div>
+
+            {actionError && (
+              <div
+                className="px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between gap-2"
+                style={{
+                  backgroundColor: "#FEF2F2",
+                  color: "#B91C1C",
+                  border: "1px solid #FCA5A5",
+                }}
+              >
+                <span>{actionError}</span>
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  className="text-[11px] underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* 4-Step Operator Workflow Status Ribbon */}
+            {workspaceMode === "spotlight" && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {[
+                  {
+                    step: "Step 1 · Select Uma",
+                    value: `${entries.length} Profile${entries.length === 1 ? "" : "s"} Selected`,
+                    active: entries.length > 0,
+                  },
+                  {
+                    step: "Step 2 · Active Slide",
+                    value:
+                      entries.length > 0
+                        ? `${Math.min((activeConfig?.activeEntryIndex ?? 0) + 1, entries.length)} / ${entries.length} · ${
+                            entries[Math.min(activeConfig?.activeEntryIndex ?? 0, entries.length - 1)]?.character.nameEn || "—"
+                          }`
+                        : "None selected",
+                    active: entries.length > 0,
+                  },
+                  {
+                    step: "Step 3 · Presentation",
+                    value: activeConfig
+                      ? `${
+                          activeConfig.presentationMode === "sequential"
+                            ? "Slideshow"
+                            : activeConfig.presentationMode === "multi"
+                            ? "Multi-Profile"
+                            : "Single Profile"
+                        }${
+                          activeConfig.autoAdvance && !activeConfig.isPaused
+                            ? ` · Auto (${activeConfig.displayDurationSec}s)`
+                            : " · Manual"
+                        }`
+                      : "Not configured",
+                    active: Boolean(activeConfig),
+                  },
+                  {
+                    step: "Step 4 · OBS Status",
+                    value:
+                      tournament.overlaySettings?.overlayMode === "spotlight"
+                        ? "ON AIR on OBS"
+                        : activeConfig?.status === "published"
+                        ? "Published (Standby)"
+                        : "Draft",
+                    active:
+                      tournament.overlaySettings?.overlayMode === "spotlight" ||
+                      activeConfig?.status === "published",
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.step}
+                    className="px-3.5 py-2.5 rounded-xl"
+                    style={{
+                      backgroundColor: item.active
+                        ? "var(--theme-secondary)"
+                        : "var(--theme-surface)",
+                      border: item.active
+                        ? "1px solid var(--theme-primary)"
+                        : "1px solid var(--theme-border)",
+                    }}
+                  >
+                    <span
+                      className="text-[10px] font-extrabold uppercase tracking-wider block"
+                      style={{ color: "var(--theme-text-muted)" }}
+                    >
+                      {item.step}
+                    </span>
+                    <span
+                      className="text-xs font-black truncate block mt-0.5"
+                      style={{
+                        color: item.active ? "var(--theme-primary-deep)" : "var(--theme-text)",
+                      }}
+                    >
+                      {item.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Unified Workspace Switcher: Spotlight Presentation vs Canonical Uma Profile Editor */}
             <div className="flex items-center gap-2">

@@ -58,6 +58,7 @@ export default function DynamicOverlayPage({
       transitionKey={transitionKey}
       enabled={anim.transitionsEnabled}
       idleEnabled={anim.idleEnabled}
+      floatingEnabled={anim.floatingEnabled}
       reducedMotion={anim.reducedMotion}
       styleType={anim.transitionStyle}
       durationMs={anim.durationMs}

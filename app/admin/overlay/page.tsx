@@ -85,6 +85,7 @@ interface OverlaySettingsDTO {
   overlayCustomTheme?: Partial<CustomThemeColors> | null;
   animationsEnabled?: boolean;
   idleAnimationsEnabled?: boolean;
+  floatingAnimationsEnabled?: boolean;
   animationPreset?: AnimationPreset;
   transitionStyle?: TransitionStyle;
   transitionDurationMs?: number;
@@ -1303,6 +1304,7 @@ export default function OverlayControlPage() {
                               animationPreset: preset.id,
                               animationsEnabled: preset.animationsEnabled,
                               idleAnimationsEnabled: preset.idleAnimationsEnabled,
+                              floatingAnimationsEnabled: preset.floatingAnimationsEnabled,
                               transitionStyle: preset.transitionStyle,
                               transitionDurationMs: preset.transitionDurationMs,
                               animationIntensity: preset.animationIntensity,
@@ -1342,7 +1344,7 @@ export default function OverlayControlPage() {
                 </div>
 
                 {/* B. Global Animation Toggles */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   <label
                     className="flex items-center justify-between gap-2 p-3 rounded-xl cursor-pointer text-xs font-bold"
                     style={{
@@ -1375,6 +1377,24 @@ export default function OverlayControlPage() {
                       type="checkbox"
                       checked={overlay?.idleAnimationsEnabled ?? true}
                       onChange={(e) => patchOverlay({ idleAnimationsEnabled: e.target.checked })}
+                      className="w-4 h-4 rounded accent-[#246B4B]"
+                    />
+                  </label>
+
+                  <label
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl cursor-pointer text-xs font-bold"
+                    style={{
+                      backgroundColor: (overlay?.floatingAnimationsEnabled ?? true)
+                        ? "var(--theme-secondary)"
+                        : "var(--theme-surface-muted)",
+                      border: "1px solid var(--theme-border)",
+                    }}
+                  >
+                    <span>Floating Cards</span>
+                    <input
+                      type="checkbox"
+                      checked={overlay?.floatingAnimationsEnabled ?? true}
+                      onChange={(e) => patchOverlay({ floatingAnimationsEnabled: e.target.checked })}
                       className="w-4 h-4 rounded accent-[#246B4B]"
                     />
                   </label>

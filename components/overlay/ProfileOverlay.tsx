@@ -56,6 +56,7 @@ export function ProfileOverlay({ data }: ProfileOverlayProps) {
     <div
       data-animations={anim.transitionsEnabled ? "on" : "off"}
       data-idle={anim.idleEnabled ? "on" : "off"}
+      data-float={anim.floatingEnabled ? "on" : "off"}
       className={`${viewportClass} flex items-center justify-center select-none`}
       style={{
         padding: is720p ? "20px" : "36px",
@@ -63,7 +64,9 @@ export function ProfileOverlay({ data }: ProfileOverlayProps) {
       }}
     >
       <div
-        className="rounded-2xl overflow-hidden backdrop-blur-md flex flex-col"
+        className={`rounded-2xl overflow-hidden backdrop-blur-md flex flex-col ${
+          anim.floatingEnabled ? "uma-float-container" : ""
+        }`}
         style={{
           width: "min(100%, 1280px)",
           height: "fit-content",
@@ -153,7 +156,7 @@ export function ProfileOverlay({ data }: ProfileOverlayProps) {
                   alt={char.nameEn}
                   fill
                   sizes="340px"
-                  className={`object-contain p-4 ${anim.idleEnabled ? "uma-idle-float" : ""}`}
+                  className={`object-contain p-4 ${anim.floatingEnabled ? "uma-idle-float" : ""}`}
                   priority
                 />
               ) : (

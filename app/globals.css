@@ -184,6 +184,18 @@ body:has(.overlay-transparent-root) {
   50% { transform: translate3d(0, -6px, 0); }
 }
 
+/* Subtle Floating Presentation Container (4-8px, 4-7s smooth loop) */
+@keyframes umaFloatContainer {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
+}
+
+/* Subtle Floating Uma Profile / Showcase Card (2-5px, staggered phase via --uma-float-delay) */
+@keyframes umaFloatCard {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -3.5px, 0); }
+}
+
 @keyframes umaIdleGlow {
   0%, 100% { opacity: 0.16; transform: scale(1); }
   50% { opacity: 0.30; transform: scale(1.04); }
@@ -242,6 +254,25 @@ body:has(.overlay-transparent-root) {
 .uma-idle-ambient { animation: umaIdleAmbient 7.5s ease-in-out infinite; will-change: transform, opacity; }
 .uma-idle-particle { animation: umaIdleParticle var(--uma-pdur, 5.5s) ease-in-out infinite; animation-delay: var(--uma-pdelay, 0s); will-change: transform, opacity; }
 
+/* Floating Container & Card Classes (controlled independently via data-float="on"|"off") */
+.uma-float-container {
+  animation: umaFloatContainer 5.8s ease-in-out infinite;
+  will-change: transform;
+}
+.uma-float-card {
+  animation: umaFloatCard 5.2s ease-in-out infinite;
+  animation-delay: var(--uma-float-delay, 0s);
+  will-change: transform;
+}
+
+/* Operator UI Card Hover Elevation (2-4px, never affects OBS display state) */
+.uma-card-hover {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+}
+.uma-card-hover:hover {
+  transform: translate3d(0, -3px, 0);
+}
+
 /* Race-start roster plays ONCE on mount and stays 100% static afterward */
 .uma-roster-once {
   animation: umaFadeIn 280ms ease-out 1 both;
@@ -252,7 +283,9 @@ body:has(.overlay-transparent-root) {
 [data-race-roster="stable"] .uma-idle-glow,
 [data-race-roster="stable"] .uma-idle-breathe,
 [data-race-roster="stable"] .uma-idle-ambient,
-[data-race-roster="stable"] .uma-idle-particle {
+[data-race-roster="stable"] .uma-idle-particle,
+[data-race-roster="stable"] .uma-float-container,
+[data-race-roster="stable"] .uma-float-card {
   animation: none !important;
 }
 
@@ -276,7 +309,9 @@ body:has(.overlay-transparent-root) {
   .uma-idle-glow,
   .uma-idle-breathe,
   .uma-idle-ambient,
-  .uma-idle-particle {
+  .uma-idle-particle,
+  .uma-float-container,
+  .uma-float-card {
     animation: none !important;
     transition: none !important;
   }
@@ -289,10 +324,15 @@ body:has(.overlay-transparent-root) {
   transition: none !important;
 }
 
-[data-idle="off"] .uma-idle-float,
 [data-idle="off"] .uma-idle-glow,
 [data-idle="off"] .uma-idle-breathe,
 [data-idle="off"] .uma-idle-ambient,
 [data-idle="off"] .uma-idle-particle {
+  animation: none !important;
+}
+
+[data-float="off"] .uma-idle-float,
+[data-float="off"] .uma-float-container,
+[data-float="off"] .uma-float-card {
   animation: none !important;
 }

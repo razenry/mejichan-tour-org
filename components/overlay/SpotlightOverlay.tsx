@@ -154,17 +154,29 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
   }, [config]);
 
   const [seqIndex, setSeqIndex] = useState(config?.activeEntryIndex ?? 0);
+  const [pageHidden, setPageHidden] = useState(false);
+
+  // Pause idle & floating animations when OBS scene/browser tab is hidden
+  useEffect(() => {
+    const onVis = () => setPageHidden(document.hidden);
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   // Manual operator commands always take priority over autoplay
   useEffect(() => {
     if (typeof config?.activeEntryIndex === "number") {
       queueMicrotask(() => setSeqIndex(config.activeEntryIndex));
     }
-  }, [config?.activeEntryIndex]);
+  }, [config?.activeEntryIndex, config?.id]);
 
-  // Slideshow autoplay timer (only active in sequential mode, autoplay ON, not paused, > 1 entry)
+  // Slideshow autoplay timer — resets cleanly whenever activeEntryIndex or updatedAt changes
+  // so manual Next/Prev never gets skipped immediately by a stale interval!
+  const resetKey = `${config?.id || ""}:${config?.activeEntryIndex ?? 0}:${config?.updatedAt || ""}`;
   useEffect(() => {
     if (
+      pageHidden ||
       !config ||
       config.presentationMode !== "sequential" ||
       !config.autoAdvance ||
@@ -186,7 +198,10 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
     }, durationMs);
 
     return () => clearInterval(timer);
-  }, [config, entries.length]);
+  }, [config, entries.length, pageHidden, resetKey]);
+
+  const effectiveIdle = anim.idleEnabled && !pageHidden;
+  const effectiveFloat = anim.floatingEnabled && !pageHidden;
 
   if (!config || entries.length === 0) {
     return (
@@ -241,7 +256,8 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
     return (
       <div
         data-animations={anim.transitionsEnabled ? "on" : "off"}
-        data-idle={anim.idleEnabled ? "on" : "off"}
+        data-idle={effectiveIdle ? "on" : "off"}
+        data-float={effectiveFloat ? "on" : "off"}
         className={`${viewportClass} flex items-center justify-center select-none`}
         style={{
           padding: is720p ? "20px" : "36px",
@@ -282,7 +298,9 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
               return (
                 <div
                   key={entry.id}
-                  className="uma-stagger-in flex flex-col rounded-2xl overflow-hidden backdrop-blur-md"
+                  className={`uma-stagger-in flex flex-col rounded-2xl overflow-hidden backdrop-blur-md ${
+                    effectiveFloat ? "uma-float-card" : ""
+                  }`}
                   style={
                     {
                       width: cardWidth,
@@ -290,6 +308,7 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
                       border: `1.5px solid ${theme.border}`,
                       boxShadow: "0 12px 32px rgba(36, 107, 75, 0.14)",
                       "--uma-delay": `${idx * 85}ms`,
+                      "--uma-float-delay": `${idx * 0.95}s`,
                     } as React.CSSProperties
                   }
                 >
@@ -404,7 +423,8 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
   return (
     <div
       data-animations={anim.transitionsEnabled ? "on" : "off"}
-      data-idle={anim.idleEnabled ? "on" : "off"}
+      data-idle={effectiveIdle ? "on" : "off"}
+      data-float={effectiveFloat ? "on" : "off"}
       className={`${viewportClass} flex items-center justify-center select-none`}
       style={{
         padding: is720p ? "20px" : "36px",
@@ -412,7 +432,9 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
       }}
     >
       <div
-        className="rounded-2xl overflow-hidden backdrop-blur-md flex flex-col"
+        className={`rounded-2xl overflow-hidden backdrop-blur-md flex flex-col ${
+          effectiveFloat ? "uma-float-container" : ""
+        }`}
         style={{
           width: is720p ? "min(100%, 1120px)" : "min(100%, 1340px)",
           height: "fit-content",
@@ -479,7 +501,8 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
         <OverlayTransitionWrapper
           transitionKey={activeEntry.id}
           enabled={anim.transitionsEnabled}
-          idleEnabled={anim.idleEnabled}
+          idleEnabled={effectiveIdle}
+          floatingEnabled={effectiveFloat}
           reducedMotion={anim.reducedMotion}
           styleType={anim.transitionStyle}
           durationMs={anim.durationMs}

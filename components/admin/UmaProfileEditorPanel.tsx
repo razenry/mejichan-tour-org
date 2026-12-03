@@ -243,7 +243,7 @@ export function UmaProfileEditorPanel({
                     key={p.id}
                     type="button"
                     onClick={() => setSelectedId(p.id)}
-                    className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-2.5 ${
+                    className={`uma-card-hover w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-2.5 ${
                       isSelected
                         ? "bg-[var(--secondary)] border-[var(--primary-deep)]"
                         : "bg-[var(--surface-muted)] border-[var(--border)] hover:border-[var(--primary)]"

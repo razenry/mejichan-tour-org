@@ -46,6 +46,7 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
     <div
       data-animations={anim.transitionsEnabled ? "on" : "off"}
       data-idle="off"
+      data-float="off"
       data-race-roster="stable"
       className={`${viewportClass} flex flex-col justify-between pointer-events-none select-none`}
       style={{

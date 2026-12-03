@@ -8,6 +8,7 @@ interface OverlayTransitionWrapperProps {
   transitionKey: string;
   enabled?: boolean;
   idleEnabled?: boolean;
+  floatingEnabled?: boolean;
   reducedMotion?: boolean;
   styleType?: TransitionStyle;
   durationMs?: number;
@@ -18,14 +19,16 @@ interface OverlayTransitionWrapperProps {
 /**
  * Reusable global OBS overlay transition lifecycle controller:
  * 1. Detects current vs requested destination key.
- * 2. Plays exit animation, safely swaps to the latest children, plays entrance animation.
- * 3. Handles rapid switching by cancelling superseded timers without blank frames or stale content.
- * 4. Keeps idle animation state (data-idle) independent from transitions (data-animations).
+ * 2. Plays exit animation, safely swaps to the latest children, plays entrance animation,
+ *    and transitions cleanly back to "idle" once entrance completes (zero lingering stacking context).
+ * 3. Cancels superseded timers on rapid switching without blank frames or stale content.
+ * 4. Keeps transitions (data-animations), idle (data-idle), and floating (data-float) independent.
  */
 export function OverlayTransitionWrapper({
   transitionKey,
   enabled = true,
   idleEnabled = true,
+  floatingEnabled = true,
   reducedMotion = false,
   styleType = "fade-slide",
   durationMs = 420,
@@ -43,6 +46,7 @@ export function OverlayTransitionWrapper({
 
   const shouldTransition = enabled && !reducedMotion;
   const shouldIdle = idleEnabled && !reducedMotion;
+  const shouldFloat = floatingEnabled && !reducedMotion;
   const safeDuration = Math.max(180, Math.min(1000, durationMs));
   const exitDuration = Math.max(120, Math.round(safeDuration * 0.52));
 
@@ -52,6 +56,17 @@ export function OverlayTransitionWrapper({
       queueMicrotask(() => setRenderedChildren(children));
     }
   }, [children, transitionKey, renderedKey]);
+
+  // Clear "enter" class cleanly once entrance animation finishes
+  useEffect(() => {
+    if (phase !== "enter") return;
+    if (!shouldTransition) {
+      queueMicrotask(() => setPhase("idle"));
+      return;
+    }
+    const doneTimer = setTimeout(() => setPhase("idle"), safeDuration + 30);
+    return () => clearTimeout(doneTimer);
+  }, [phase, shouldTransition, safeDuration]);
 
   // Execute exit → swap → enter lifecycle on scene/slide change
   useEffect(() => {
@@ -94,6 +109,7 @@ export function OverlayTransitionWrapper({
     <div
       data-animations={shouldTransition ? "on" : "off"}
       data-idle={shouldIdle && phase !== "exit" ? "on" : "off"}
+      data-float={shouldFloat && phase !== "exit" ? "on" : "off"}
       className={animClass}
       style={
         {

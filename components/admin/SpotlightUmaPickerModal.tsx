@@ -122,16 +122,23 @@ export function SpotlightUmaPickerModal({
   const existingSet = new Set(existingOutfitIds);
 
   const togglePick = (char: CharacterSummary, outfit: OutfitVariant) => {
-    if (existingSet.has(outfit.outfitId)) return;
+    const safeOutfitId = outfit.outfitId || 0;
+    if (safeOutfitId > 0 && existingSet.has(safeOutfitId)) return;
     setPicks((prev) => {
-      const exists = prev.some((p) => p.outfitId === outfit.outfitId);
-      if (exists) return prev.filter((p) => p.outfitId !== outfit.outfitId);
+      const exists = prev.some(
+        (p) => p.charaId === char.id && p.outfitId === safeOutfitId
+      );
+      if (exists) {
+        return prev.filter(
+          (p) => !(p.charaId === char.id && p.outfitId === safeOutfitId)
+        );
+      }
       return [
         ...prev,
         {
           charaId: char.id,
           charaName: char.name_en,
-          outfitId: outfit.outfitId,
+          outfitId: safeOutfitId,
           outfitName: outfit.outfitName || outfit.titleEn || "Original",
           thumbImg: outfit.thumbImg || char.thumb_img,
         },
