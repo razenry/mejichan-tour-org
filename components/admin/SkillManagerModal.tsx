@@ -205,6 +205,29 @@ export function SkillManagerModal({
     }
   };
 
+  const handleSeedDataset = async () => {
+    setImporting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/skills/seed", { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setError(json.error || "Failed to load built-in skill dataset.");
+        return;
+      }
+      await loadSkills();
+      onSkillsChanged?.();
+      setNotice(
+        `Built-in dataset loaded: ${json.data.created} added, ${json.data.updated} updated (${json.data.total} total skills).`
+      );
+    } catch {
+      setError("Network error while loading built-in skill dataset.");
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
       <div
@@ -241,14 +264,30 @@ export function SkillManagerModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg cursor-pointer"
-            style={{ color: "var(--theme-text-muted)" }}
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => void handleSeedDataset()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50"
+              style={{
+                backgroundColor: "var(--theme-primary-deep)",
+                color: "var(--theme-primary-fg)",
+              }}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{importing ? "Loading..." : "Load Built-in Dataset"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg cursor-pointer"
+              style={{ color: "var(--theme-text-muted)" }}
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {(error || notice) && (
