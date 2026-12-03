@@ -6,7 +6,7 @@ import { hexToRgba, resolveThemeTokens, type ThemeTokens } from "@/lib/themes";
 import { normalizeRunningStyle } from "@/lib/overlayLayout";
 import { resolveOverlayAnimation } from "@/lib/animations";
 import { OverlayTransitionWrapper } from "@/components/overlay/OverlayTransitionWrapper";
-import { Sparkles, User, Star, ShieldCheck } from "lucide-react";
+import { Sparkles, Star } from "lucide-react";
 
 interface SpotlightOverlayProps {
   data: OverlayData;
@@ -22,7 +22,6 @@ function resolveCanonicalEntryData(entry: SpotlightEntryDTO) {
   const description =
     entry.customDescription || entry.outfit?.description || entry.character?.slogan || null;
 
-  // Canonical skills from OutfitSkill on the Uma Profile (fallback to legacy entry.skills if any)
   const canonicalSkills =
     entry.outfit?.outfitSkills && entry.outfit.outfitSkills.length > 0
       ? entry.outfit.outfitSkills
@@ -38,17 +37,19 @@ function resolveCanonicalEntryData(entry: SpotlightEntryDTO) {
   };
 }
 
-function SpotlightArtwork({
+function FramelessArtwork({
   entry,
   theme,
   compact = false,
   idleEnabled = true,
+  floatingEnabled = true,
   showParticles = false,
 }: {
   entry: SpotlightEntryDTO;
   theme: ThemeTokens;
   compact?: boolean;
   idleEnabled?: boolean;
+  floatingEnabled?: boolean;
   showParticles?: boolean;
 }) {
   const candidates = useMemo(
@@ -63,35 +64,21 @@ function SpotlightArtwork({
   );
   const [idx, setIdx] = useState(0);
   const activeSrc = candidates[idx] || null;
-  const accentColor = entry.character.colorMain || theme.primary;
+  const accentColor = entry.character.colorMain || theme.primaryDeep;
 
   return (
-    <div
-      className="relative w-full h-full flex items-center justify-center overflow-hidden rounded-2xl"
-      style={{
-        backgroundColor: theme.surfaceMuted,
-        border: `1.5px solid ${theme.border}`,
-      }}
-    >
-      {/* Gentle Glow Aura behind character */}
-      <div
-        className={`absolute inset-0 blur-3xl pointer-events-none ${
-          idleEnabled ? "uma-idle-glow" : "opacity-20"
-        }`}
-        style={{ backgroundColor: accentColor }}
-      />
-
-      {/* Subtle Ambient Particles (Dynamic preset / expressive mode only) */}
+    <div className="relative w-full h-full flex items-end justify-center overflow-visible">
+      {/* Subtle Ambient Particles (Dynamic preset only) */}
       {showParticles && (
         <div className="absolute inset-0 pointer-events-none overflow-hidden">
-          {[14, 34, 58, 76, 88].map((leftPct, i) => (
+          {[16, 35, 56, 74, 88].map((leftPct, i) => (
             <span
               key={leftPct}
-              className="uma-idle-particle absolute bottom-4 w-2 h-2 rounded-full"
+              className="uma-idle-particle absolute bottom-8 w-2 h-2 rounded-full"
               style={
                 {
                   left: `${leftPct}%`,
-                  backgroundColor: i % 2 === 0 ? accentColor : theme.primary,
+                  backgroundColor: i % 2 === 0 ? accentColor : "#FDE68A",
                   "--uma-pdur": `${4.8 + i * 0.7}s`,
                   "--uma-pdelay": `${i * 0.85}s`,
                 } as React.CSSProperties
@@ -109,25 +96,19 @@ function SpotlightArtwork({
           onError={() => {
             if (idx < candidates.length - 1) setIdx((i) => i + 1);
           }}
-          className={`relative z-10 w-full h-full object-contain ${
-            compact ? "p-2" : "p-4"
-          } drop-shadow-xl ${idleEnabled && !compact ? "uma-idle-float" : ""}`}
+          className={`relative z-10 w-full h-full object-contain object-bottom ${
+            compact ? "max-h-[260px]" : "max-h-full"
+          } drop-shadow-[0_18px_36px_rgba(0,0,0,0.65)] ${
+            floatingEnabled && !compact ? "uma-idle-float" : ""
+          }`}
         />
       ) : (
-        <Sparkles className="w-12 h-12" style={{ color: theme.textMuted }} />
+        <div className="w-full h-full flex items-center justify-center">
+          <Sparkles
+            className={`w-16 h-16 text-white/30 ${idleEnabled ? "uma-idle-breathe" : ""}`}
+          />
+        </div>
       )}
-
-      {/* Animated accent ribbon along bottom */}
-      <div
-        className={`absolute bottom-0 inset-x-0 h-1.5 z-10 ${
-          idleEnabled ? "uma-idle-ambient" : ""
-        }`}
-        style={{
-          background: `linear-gradient(to right, ${accentColor}, ${
-            entry.character.colorSub || theme.primaryDeep
-          })`,
-        }}
-      />
     </div>
   );
 }
@@ -146,7 +127,6 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
 
   const is720p = data.canvasPreset === "720p";
 
-  // Show published entries when available; otherwise draft entries for admin preview
   const entries = useMemo(() => {
     if (!config?.entries?.length) return [];
     const pub = config.entries.filter((e) => e.status === "published");
@@ -171,8 +151,7 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
     }
   }, [config?.activeEntryIndex, config?.id]);
 
-  // Slideshow autoplay timer — resets cleanly whenever activeEntryIndex or updatedAt changes
-  // so manual Next/Prev never gets skipped immediately by a stale interval!
+  // Reset slideshow interval cleanly on manual navigation
   const resetKey = `${config?.id || ""}:${config?.activeEntryIndex ?? 0}:${config?.updatedAt || ""}`;
   useEffect(() => {
     if (
@@ -207,21 +186,21 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
     return (
       <div
         className={`${viewportClass} flex items-center justify-center select-none`}
-        style={{ backgroundColor: data.opaqueBackground ? theme.background : "transparent" }}
+        style={{ backgroundColor: "#0B0A0F" }}
       >
         <div
-          className="px-6 py-5 rounded-2xl text-center max-w-md backdrop-blur-md"
+          className="px-7 py-6 rounded-2xl text-center max-w-md"
           style={{
-            backgroundColor: hexToRgba(theme.surface, 0.96),
-            border: `1.5px solid ${theme.border}`,
+            backgroundColor: "rgba(18, 16, 24, 0.92)",
+            border: "1px solid rgba(255, 255, 255, 0.1)",
           }}
         >
-          <Sparkles className="w-9 h-9 mx-auto mb-2" style={{ color: theme.primaryDeep }} />
-          <h2 className="text-base font-black font-display" style={{ color: theme.text }}>
+          <Sparkles className="w-9 h-9 mx-auto mb-2 text-emerald-400" />
+          <h2 className="text-base font-black font-display text-white">
             Uma Spotlight Not Configured
           </h2>
-          <p className="text-xs mt-1" style={{ color: theme.textMuted }}>
-            Select existing Uma Profiles in Admin → Uma Profiles &amp; Spotlight.
+          <p className="text-xs mt-1 text-white/60">
+            Select existing Uma Profiles in Admin → Profiles &amp; Spotlight.
           </p>
         </div>
       </div>
@@ -232,186 +211,135 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
   const activeEntry = entries[safeIndex];
 
   // =========================================================================
-  // MULTI-PROFILE SHOWCASE MODE (adapts cleanly to 1–4 profiles)
+  // MULTI-PROFILE SHOWCASE MODE (Dark Broadcast Cards matching Reference 2)
   // =========================================================================
   if (config.presentationMode === "multi") {
     const visibleCards = entries.slice(0, 4);
     const cardWidth =
       visibleCards.length === 1
         ? is720p
-          ? "520px"
-          : "620px"
+          ? "540px"
+          : "660px"
         : visibleCards.length === 2
         ? is720p
-          ? "440px"
-          : "540px"
+          ? "460px"
+          : "560px"
         : visibleCards.length === 3
         ? is720p
-          ? "360px"
-          : "440px"
+          ? "365px"
+          : "450px"
         : is720p
-        ? "280px"
-        : "345px";
+        ? "285px"
+        : "350px";
 
     return (
       <div
         data-animations={anim.transitionsEnabled ? "on" : "off"}
         data-idle={effectiveIdle ? "on" : "off"}
         data-float={effectiveFloat ? "on" : "off"}
-        className={`${viewportClass} flex items-center justify-center select-none`}
+        className={`${viewportClass} flex flex-col items-center justify-center select-none overflow-hidden`}
         style={{
           padding: is720p ? "20px" : "36px",
-          backgroundColor: data.opaqueBackground ? theme.background : "transparent",
+          background:
+            "radial-gradient(circle at 20% 50%, rgba(28, 78, 56, 0.35) 0%, #09080D 58%)",
         }}
       >
-        <div
-          className="flex flex-col gap-4"
-          style={{ width: "fit-content", maxWidth: "100%" }}
-        >
-          {/* Header Pill */}
-          <div
-            className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl backdrop-blur-md self-start"
-            style={{
-              backgroundColor: hexToRgba(theme.surface, 0.96),
-              borderTop: `1.5px solid ${theme.border}`,
-              borderRight: `1.5px solid ${theme.border}`,
-              borderBottom: `1.5px solid ${theme.border}`,
-              borderLeft: `4px solid ${theme.primaryDeep}`,
-            }}
-          >
-            <Sparkles className="w-4 h-4" style={{ color: theme.primaryDeep }} />
-            <span className="text-xs font-black uppercase tracking-wider font-display" style={{ color: theme.text }}>
-              {config.name}
-            </span>
-            <span className="text-[11px] font-semibold" style={{ color: theme.textMuted }}>
-              · {data.tournament.name}
+        <div className="flex flex-col gap-5 max-w-full">
+          {/* Minimal Broadcast Header */}
+          <div className="flex items-center justify-between gap-4 px-1">
+            <div className="flex items-center gap-3">
+              <span
+                className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider font-display"
+                style={{ backgroundColor: "#FDE68A", color: "#1C1917" }}
+              >
+                SPOTLIGHT
+              </span>
+              <span className="text-base font-black font-display text-white">
+                {config.name}
+              </span>
+            </div>
+            <span className="text-xs font-bold uppercase tracking-widest text-white/50">
+              {data.tournament.name}
             </span>
           </div>
 
-          {/* Adaptive 1–4 Showcase Cards */}
-          <div className="flex items-stretch gap-4">
+          <div className="flex items-stretch gap-5">
             {visibleCards.map((entry, idx) => {
               const resolved = resolveCanonicalEntryData(entry);
               const style = normalizeRunningStyle(resolved.runningStyle);
               const outfitLabel = entry.outfit?.outfitName || entry.outfit?.titleEn || "Original";
+              const accent = entry.character.colorMain || theme.primaryDeep;
 
               return (
                 <div
                   key={entry.id}
-                  className={`uma-stagger-in flex flex-col rounded-2xl overflow-hidden backdrop-blur-md ${
+                  className={`uma-stagger-in flex flex-col rounded-2xl overflow-hidden ${
                     effectiveFloat ? "uma-float-card" : ""
                   }`}
                   style={
                     {
                       width: cardWidth,
-                      backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.95 : 0.97),
-                      border: `1.5px solid ${theme.border}`,
-                      boxShadow: "0 12px 32px rgba(36, 107, 75, 0.14)",
+                      background: `linear-gradient(160deg, ${hexToRgba(
+                        accent,
+                        0.32
+                      )} 0%, rgba(14, 12, 20, 0.96) 45%)`,
+                      border: "1px solid rgba(255,255,255,0.1)",
+                      boxShadow: "0 18px 42px rgba(0,0,0,0.48)",
                       "--uma-delay": `${idx * 85}ms`,
                       "--uma-float-delay": `${idx * 0.95}s`,
                     } as React.CSSProperties
                   }
                 >
-                  <div style={{ height: is720p ? "210px" : "280px" }} className="p-3">
-                    <SpotlightArtwork
+                  <div className="pt-4 px-4" style={{ height: is720p ? "210px" : "260px" }}>
+                    <FramelessArtwork
                       key={entry.id}
                       entry={entry}
                       theme={theme}
                       compact
-                      idleEnabled={anim.idleEnabled}
-                      showParticles={anim.allowParticles}
+                      idleEnabled={effectiveIdle}
+                      floatingEnabled={effectiveFloat}
                     />
                   </div>
 
-                  <div className="px-4 pb-4 space-y-2.5 flex-1 flex flex-col">
+                  <div
+                    className="p-5 space-y-3 flex-1 flex flex-col"
+                    style={{
+                      backgroundColor: "rgba(10, 9, 15, 0.85)",
+                      borderTop: "1px solid rgba(255,255,255,0.08)",
+                    }}
+                  >
                     <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-lg font-black font-display truncate" style={{ color: theme.text }}>
-                          {entry.character.nameEn}
-                        </h3>
-                        {config.showRunningStyle && style && (
-                          <span
-                            className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase shrink-0"
-                            style={{
-                              backgroundColor: style.bg,
-                              color: style.text,
-                              border: `1px solid ${style.border}`,
-                            }}
-                          >
-                            {style.label}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs font-bold truncate" style={{ color: theme.primaryDeep }}>
-                        {outfitLabel}
+                      {config.showTeam && resolved.team && (
+                        <span className="text-[10px] font-black uppercase tracking-[0.18em] text-white/55 block">
+                          {resolved.team.shortName || resolved.team.name}
+                        </span>
+                      )}
+                      <h3 className="text-xl font-black font-display text-white truncate">
+                        {resolved.trainerName || entry.character.nameEn}
+                      </h3>
+                      <p className="text-xs font-semibold text-white/60 truncate mt-0.5">
+                        {entry.character.nameEn} · {outfitLabel}
+                        {config.showRunningStyle && style ? ` · ${style.label}` : ""}
                       </p>
                     </div>
 
-                    {resolved.trainerName && (
-                      <div
-                        className="px-3 py-2 rounded-xl flex items-center justify-between gap-2"
-                        style={{
-                          backgroundColor: theme.surfaceMuted,
-                          border: `1px solid ${theme.border}`,
-                        }}
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <User className="w-3.5 h-3.5 shrink-0" style={{ color: theme.primaryDeep }} />
-                          <span className="text-xs font-extrabold truncate" style={{ color: theme.text }}>
-                            {resolved.trainerName}
-                          </span>
-                        </div>
-                        {config.showTeam && resolved.team && (
-                          <span
-                            className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
-                            style={{
-                              backgroundColor: hexToRgba(resolved.team.color, 0.15),
-                              color: theme.text,
-                              border: `1px solid ${hexToRgba(resolved.team.color, 0.45)}`,
-                            }}
-                          >
-                            {resolved.team.name}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
                     {config.showSkills && resolved.skills.length > 0 && (
-                      <div className="space-y-1.5 pt-1">
-                        <span
-                          className="text-[10px] font-black uppercase tracking-wider block"
-                          style={{ color: theme.primaryDeep }}
-                        >
-                          Skills ({resolved.skills.length})
-                        </span>
-                        <div
-                          className={
-                            resolved.skills.length > 5
-                              ? "grid grid-cols-2 gap-1"
-                              : "space-y-1"
-                          }
-                        >
-                          {resolved.skills.map((s) => (
-                            <div
-                              key={s.id}
-                              className="px-2 py-1 rounded-lg flex items-center justify-between gap-1.5 text-[11px]"
-                              style={{
-                                backgroundColor: s.isHighlighted ? theme.secondary : theme.surfaceMuted,
-                                border: s.isHighlighted
-                                  ? `1px solid ${theme.primaryDeep}`
-                                  : `1px solid ${theme.border}`,
-                              }}
+                      <p className="text-[11px] leading-relaxed text-white/80">
+                        {resolved.skills.map((s, sIdx) => (
+                          <span key={s.id}>
+                            <span
+                              className={
+                                s.isHighlighted ? "text-amber-300 font-bold" : "text-white/80"
+                              }
                             >
-                              <span className="font-bold truncate" style={{ color: theme.text }}>
-                                {s.skill.nameEn}
-                              </span>
-                              {s.isHighlighted && (
-                                <Star className="w-2.5 h-2.5 shrink-0" fill="#F59E0B" color="#D97706" />
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                              {s.skill.nameEn}
+                            </span>
+                            {sIdx < resolved.skills.length - 1 && (
+                              <span className="text-white/35 mx-1.5">·</span>
+                            )}
+                          </span>
+                        ))}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -424,7 +352,7 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
   }
 
   // =========================================================================
-  // SINGLE PROFILE & SLIDESHOW HERO PRESENTATION
+  // SINGLE & SLIDESHOW HERO SPOTLIGHT (Matches Reference 2 Exactly!)
   // =========================================================================
   const resolved = resolveCanonicalEntryData(activeEntry);
   const trainerSubtitle = config.showTrainerSubtitle ? resolved.trainerSubtitle : null;
@@ -433,354 +361,246 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
   const outfitLabel =
     activeEntry.outfit?.outfitName || activeEntry.outfit?.titleEn || "Original";
   const introText = config.showDescription ? resolved.description : null;
+  const accentColor = activeEntry.character.colorMain || theme.primaryDeep;
+
+  // Headline mirrors Reference 2: Trainer Name as hero (or Character Name if no trainer)
+  const heroHeading = resolved.trainerName || activeEntry.character.nameEn;
+  const subMetaParts = [
+    resolved.trainerName ? activeEntry.character.nameEn : activeEntry.character.nameJp || null,
+    outfitLabel,
+    style ? style.label : null,
+    trainerSubtitle,
+  ].filter(Boolean);
 
   return (
     <div
       data-animations={anim.transitionsEnabled ? "on" : "off"}
       data-idle={effectiveIdle ? "on" : "off"}
       data-float={effectiveFloat ? "on" : "off"}
-      className={`${viewportClass} flex items-center justify-center select-none`}
+      className={`${viewportClass} relative flex items-center justify-center select-none overflow-hidden`}
       style={{
-        padding: is720p ? "20px" : "36px",
-        backgroundColor: data.opaqueBackground ? theme.background : "transparent",
+        background: `linear-gradient(90deg, ${hexToRgba(
+          accentColor,
+          0.52
+        )} 0%, ${hexToRgba(accentColor, 0.22)} 34%, #0B0A10 56%, #09080D 100%)`,
       }}
     >
+      {/* Subtle Ambient Glow on Left Behind Character */}
       <div
-        className={`rounded-2xl overflow-hidden backdrop-blur-md flex flex-col ${
-          effectiveFloat ? "uma-float-container" : ""
+        className={`absolute -left-24 top-1/2 -translate-y-1/2 w-[620px] h-[620px] rounded-full blur-[120px] pointer-events-none ${
+          effectiveIdle ? "uma-idle-glow" : "opacity-25"
         }`}
-        style={{
-          width: is720p ? "min(100%, 1120px)" : "min(100%, 1340px)",
-          height: "fit-content",
-          backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.95 : 0.97),
-          border: `1.5px solid ${theme.border}`,
-          boxShadow: theme.isDark
-            ? "0 16px 44px rgba(0,0,0,0.52)"
-            : "0 16px 44px rgba(36, 107, 75, 0.16)",
-        }}
+        style={{ backgroundColor: accentColor }}
+      />
+
+      {/* Subtle Slide Progress Indicator (top-right, unobtrusive) */}
+      {entries.length > 1 && (
+        <div className="absolute top-6 right-8 z-30 flex items-center gap-2">
+          {entries.map((e, i) => (
+            <span
+              key={e.id}
+              className="h-1.5 rounded-full transition-all"
+              style={{
+                width: i === safeIndex ? "24px" : "8px",
+                backgroundColor: i === safeIndex ? "#FDE68A" : "rgba(255,255,255,0.22)",
+              }}
+            />
+          ))}
+          <span className="ml-1 text-xs font-mono font-bold text-white/55">
+            {safeIndex + 1}/{entries.length}
+          </span>
+        </div>
+      )}
+
+      {/* Slideshow Slide-to-Slide Transition Wrapper */}
+      <OverlayTransitionWrapper
+        transitionKey={activeEntry.id}
+        enabled={anim.transitionsEnabled}
+        idleEnabled={effectiveIdle}
+        floatingEnabled={effectiveFloat}
+        reducedMotion={anim.reducedMotion}
+        styleType={anim.transitionStyle}
+        durationMs={anim.durationMs}
+        intensity={anim.intensity}
       >
-        {/* Top Broadcast Bar */}
         <div
-          className="flex items-center justify-between gap-4 px-6 py-3"
+          className={`relative z-10 w-full h-full grid grid-cols-12 items-center ${
+            is720p ? "px-8 gap-6" : "px-14 gap-10"
+          }`}
           style={{
-            backgroundColor: theme.secondary,
-            borderBottom: `1.5px solid ${theme.border}`,
+            width: is720p ? "1280px" : "1920px",
+            height: is720p ? "720px" : "1080px",
           }}
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <span
-              className={`px-2.5 py-1 rounded-md font-extrabold text-[11px] uppercase tracking-wider font-display shrink-0 inline-flex items-center gap-1.5 ${
-                anim.idleEnabled ? "uma-idle-breathe" : ""
-              }`}
-              style={{
-                backgroundColor: theme.primaryDeep,
-                color: theme.primaryForeground,
-              }}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              UMA SPOTLIGHT
-            </span>
-            <span className="text-sm font-black font-display truncate" style={{ color: theme.text }}>
-              {config.name}
-            </span>
-            <span className="text-xs font-semibold truncate" style={{ color: theme.textMuted }}>
-              · {data.tournament.name}
-            </span>
+          {/* LEFT: Large Frameless Character Artwork anchored cleanly */}
+          <div
+            className="col-span-5 h-full flex items-end justify-center pt-10 uma-portrait-reveal"
+          >
+            <FramelessArtwork
+              key={activeEntry.id}
+              entry={activeEntry}
+              theme={theme}
+              idleEnabled={effectiveIdle}
+              floatingEnabled={effectiveFloat}
+              showParticles={anim.allowParticles}
+            />
           </div>
 
-          {/* Slideshow Progress Dots */}
-          {entries.length > 1 && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              {entries.map((e, i) => (
-                <span
-                  key={e.id}
-                  className="h-2 rounded-full transition-all"
-                  style={{
-                    width: i === safeIndex ? "22px" : "8px",
-                    backgroundColor: i === safeIndex ? theme.primaryDeep : theme.border,
-                  }}
-                />
-              ))}
-              <span
-                className="ml-1.5 text-[11px] font-mono font-bold"
-                style={{ color: theme.textMuted }}
-              >
-                {safeIndex + 1}/{entries.length}
-              </span>
-            </div>
-          )}
-        </div>
+          {/* RIGHT: Sleek Obsidian Floating Broadcast Card (Reference 2) */}
+          <div className="col-span-7 flex items-center justify-start pr-4">
+            <div
+              className={`w-full max-w-[920px] rounded-2xl ${
+                is720p ? "p-7 space-y-5" : "p-10 space-y-7"
+              } backdrop-blur-md ${effectiveFloat ? "uma-float-container" : ""}`}
+              style={{
+                backgroundColor: "rgba(11, 10, 16, 0.84)",
+                border: "1px solid rgba(255, 255, 255, 0.09)",
+                boxShadow: "0 24px 60px rgba(0, 0, 0, 0.55)",
+              }}
+            >
+              {/* Header Block: Team Eyebrow -> Big White Name -> Clean Dot Subtitle */}
+              <div className="uma-stagger-in space-y-1.5" style={{ "--uma-delay": "70ms" } as React.CSSProperties}>
+                {(team || data.tournament.name) && (
+                  <div className="flex items-center gap-2">
+                    {team && (
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: team.color }}
+                      />
+                    )}
+                    <span className="text-xs font-black uppercase tracking-[0.2em] text-white/60">
+                      {team ? team.shortName || team.name : data.tournament.name}
+                    </span>
+                  </div>
+                )}
 
-        {/* Slideshow Slide-to-Slide Transition Wrapper */}
-        <OverlayTransitionWrapper
-          transitionKey={activeEntry.id}
-          enabled={anim.transitionsEnabled}
-          idleEnabled={effectiveIdle}
-          floatingEnabled={effectiveFloat}
-          reducedMotion={anim.reducedMotion}
-          styleType={anim.transitionStyle}
-          durationMs={anim.durationMs}
-          intensity={anim.intensity}
-        >
-          <div className={`grid grid-cols-12 ${is720p ? "gap-5 p-5" : "gap-7 p-7"} items-stretch`}>
-            {/* LEFT: Large Uma Artwork + Character/Outfit Identity */}
-            <div className="col-span-5 flex flex-col gap-3">
-              <div
-                className="uma-portrait-reveal flex-1"
-                style={{ height: is720p ? "340px" : "450px" }}
-              >
-                <SpotlightArtwork
-                  key={activeEntry.id}
-                  entry={activeEntry}
-                  theme={theme}
-                  idleEnabled={anim.idleEnabled}
-                  showParticles={anim.allowParticles}
-                />
-              </div>
+                <h1
+                  className={`${
+                    is720p ? "text-4xl" : "text-5xl"
+                  } font-black font-display tracking-tight text-white leading-none`}
+                >
+                  {heroHeading}
+                </h1>
 
-              <div
-                className="uma-stagger-in px-4 py-3 rounded-xl"
-                style={
-                  {
-                    backgroundColor: theme.surfaceMuted,
-                    border: `1px solid ${theme.border}`,
-                    "--uma-delay": "90ms",
-                  } as React.CSSProperties
-                }
-              >
-                {activeEntry.character.nameJp && (
+                {subMetaParts.length > 0 && (
                   <p
-                    className="text-xs font-bold tracking-wider truncate"
-                    style={{ color: theme.primaryDeep }}
+                    className={`${
+                      is720p ? "text-sm" : "text-base"
+                    } font-semibold text-white/60 pt-0.5`}
                   >
-                    {activeEntry.character.nameJp}
+                    {subMetaParts.join(" · ")}
                   </p>
                 )}
-                <h1
-                  className={`${is720p ? "text-2xl" : "text-3xl"} font-black font-display tracking-tight truncate`}
-                  style={{ color: theme.text }}
-                >
-                  {activeEntry.character.nameEn}
-                </h1>
-                <span
-                  className="inline-block mt-1 px-2.5 py-0.5 rounded-md text-xs font-extrabold"
-                  style={{
-                    backgroundColor: theme.secondary,
-                    color: theme.primaryDeep,
-                    border: `1px solid ${theme.primary}`,
-                  }}
-                >
-                  {outfitLabel}
-                </span>
               </div>
-            </div>
 
-            {/* RIGHT: Trainer Detail + Running Style + Staggered Skills + Intro */}
-            <div className="col-span-7 flex flex-col justify-between gap-4">
-              {/* Trainer & Running Style Header */}
+              {/* Clean Structured Attribute Row (Only Real Data — Zero Fabricated Stats) */}
               <div
-                className="uma-stagger-in p-4 rounded-xl flex items-center justify-between gap-4"
-                style={
-                  {
-                    backgroundColor: theme.surfaceMuted,
-                    border: `1px solid ${theme.border}`,
-                    "--uma-delay": "120ms",
-                  } as React.CSSProperties
-                }
+                className="uma-stagger-in grid grid-cols-3 gap-6 py-1"
+                style={{ "--uma-delay": "120ms" } as React.CSSProperties}
               >
-                {resolved.trainerName ? (
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: theme.secondary,
-                        border: `1px solid ${theme.primary}`,
-                        color: theme.primaryDeep,
-                      }}
-                    >
-                      <User className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <span
-                        className="text-[10px] font-extrabold uppercase tracking-wider block"
-                        style={{ color: theme.textMuted }}
-                      >
-                        Trainer
-                      </span>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span
-                          className={`${is720p ? "text-base" : "text-lg"} font-black font-display truncate`}
-                          style={{ color: theme.text }}
-                        >
-                          {resolved.trainerName}
-                        </span>
-                        {team && (
-                          <span
-                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold"
-                            style={{
-                              backgroundColor: hexToRgba(team.color, 0.14),
-                              border: `1px solid ${hexToRgba(team.color, 0.45)}`,
-                              color: theme.text,
-                            }}
-                          >
-                            <span
-                              className="w-2 h-2 rounded-full"
-                              style={{ backgroundColor: team.color }}
-                            />
-                            {team.name}
-                          </span>
-                        )}
-                      </div>
-                      {trainerSubtitle && (
-                        <p className="text-xs font-semibold truncate mt-0.5" style={{ color: theme.primaryDeep }}>
-                          {trainerSubtitle}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-xs font-bold" style={{ color: theme.textMuted }}>
-                    Featured Character Showcase
-                  </div>
-                )}
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
+                    CHARACTER
+                  </span>
+                  <span
+                    className={`${
+                      is720p ? "text-lg" : "text-2xl"
+                    } font-black font-display text-white mt-1 block truncate`}
+                  >
+                    {activeEntry.character.nameEn}
+                  </span>
+                </div>
 
-                {style && (
-                  <div className="text-right shrink-0">
-                    <span
-                      className="text-[9px] font-bold uppercase tracking-wider block mb-0.5"
-                      style={{ color: theme.textMuted }}
-                    >
-                      Running Style
-                    </span>
-                    <span
-                      className="inline-block px-3 py-1 rounded-lg text-xs font-black uppercase tracking-wide"
-                      style={{
-                        backgroundColor: style.bg,
-                        color: style.text,
-                        border: `1.5px solid ${style.border}`,
-                      }}
-                    >
-                      {style.label}
-                    </span>
-                  </div>
-                )}
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
+                    OUTFIT
+                  </span>
+                  <span
+                    className={`${
+                      is720p ? "text-lg" : "text-2xl"
+                    } font-black font-display text-white mt-1 block truncate`}
+                  >
+                    {outfitLabel}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
+                    STYLE
+                  </span>
+                  <span
+                    className={`${
+                      is720p ? "text-lg" : "text-2xl"
+                    } font-black font-display mt-1 block truncate`}
+                    style={{ color: style ? "#FDE68A" : "#FFFFFF" }}
+                  >
+                    {style ? style.label : "—"}
+                  </span>
+                </div>
               </div>
 
-              {/* Introduction Note (only when present) */}
+              {/* Optional Character / Operator Bio Note */}
               {introText && (
-                <div
-                  className="uma-stagger-in px-4 py-3 rounded-xl text-xs font-medium italic"
+                <p
+                  className="uma-stagger-in text-sm italic text-white/70 pl-3.5"
                   style={
                     {
-                      backgroundColor: theme.secondary,
-                      borderLeft: `3px solid ${theme.primaryDeep}`,
-                      color: theme.text,
+                      borderLeft: `2.5px solid ${accentColor}`,
                       "--uma-delay": "160ms",
                     } as React.CSSProperties
                   }
                 >
                   &quot;{introText}&quot;
-                </div>
+                </p>
               )}
 
-              {/* Staggered Skills List (adaptive density so ALL assigned skills display cleanly) */}
-              {config.showSkills && resolved.skills.length > 0 && (() => {
-                const count = resolved.skills.length;
-                const isDense = count > 10;
-                const isMedium = count > 6 && count <= 10;
-                const gridColsClass = isDense
-                  ? "grid-cols-2 sm:grid-cols-3 gap-2"
-                  : isMedium
-                  ? "grid-cols-2 gap-2"
-                  : "grid-cols-1 sm:grid-cols-2 gap-2.5";
-
-                return (
-                  <div className="flex-1 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span
-                        className="text-[11px] font-black uppercase tracking-wider font-display"
-                        style={{ color: theme.primaryDeep }}
-                      >
-                        Featured Skills ({count})
-                      </span>
-                    </div>
-
-                    <div className={`grid ${gridColsClass}`}>
-                      {resolved.skills.map((item, idx) => {
-                        const desc =
-                          item.customDescription ||
-                          item.skill.description ||
-                          item.skill.effectDescription ||
-                          null;
-                        return (
-                          <div
-                            key={item.id}
-                            className={`uma-stagger-in rounded-xl ${
-                              isDense ? "px-2.5 py-2 space-y-0.5" : isMedium ? "p-2.5 space-y-0.5" : "p-3 space-y-1"
-                            }`}
-                            style={
-                              {
-                                backgroundColor: item.isHighlighted
-                                  ? theme.secondary
-                                  : theme.surfaceMuted,
-                                border: item.isHighlighted
-                                  ? `1.5px solid ${theme.primaryDeep}`
-                                  : `1px solid ${theme.border}`,
-                                "--uma-delay": `${140 + Math.min(idx, 14) * 35}ms`,
-                              } as React.CSSProperties
-                            }
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span
-                                className={`${
-                                  isDense ? "text-[11px]" : "text-xs"
-                                } font-black font-display truncate`}
-                                style={{ color: theme.text }}
-                              >
-                                {item.skill.nameEn}
-                              </span>
-                              <div className="flex items-center gap-1 shrink-0">
-                                {item.skill.verificationStatus === "verified" && (
-                                  <ShieldCheck
-                                    className={isDense ? "w-3 h-3" : "w-3.5 h-3.5"}
-                                    style={{ color: theme.primaryDeep }}
-                                  />
-                                )}
-                                {item.isHighlighted && (
-                                  <Star
-                                    className={isDense ? "w-3 h-3" : "w-3.5 h-3.5"}
-                                    fill="#F59E0B"
-                                    color="#D97706"
-                                  />
-                                )}
-                              </div>
-                            </div>
-
-                            {desc && (
-                              <p
-                                className={`${
-                                  isDense
-                                    ? "text-[10px] leading-tight line-clamp-1"
-                                    : isMedium
-                                    ? "text-[10.5px] leading-snug line-clamp-1"
-                                    : "text-[11px] leading-snug line-clamp-2"
-                                }`}
-                                style={{ color: theme.textMuted }}
-                              >
-                                {desc}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+              {/* ALL ASSIGNED SKILLS — Sleek Dot-Separated Inline Broadcast Flow (Reference 2) */}
+              {config.showSkills && resolved.skills.length > 0 && (
+                <div
+                  className="uma-stagger-in pt-2 border-t border-white/10 space-y-2"
+                  style={{ "--uma-delay": "200ms" } as React.CSSProperties}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/45">
+                      SKILLS ({resolved.skills.length})
+                    </span>
                   </div>
-                );
-              })()}
+
+                  <p
+                    className={`${
+                      is720p ? "text-sm leading-relaxed" : "text-[17px] leading-relaxed"
+                    } font-medium text-white/85`}
+                  >
+                    {resolved.skills.map((item, idx) => (
+                      <span key={item.id}>
+                        <span
+                          className={
+                            item.isHighlighted
+                              ? "text-amber-300 font-bold inline-flex items-center gap-1"
+                              : "text-white/85"
+                          }
+                        >
+                          {item.isHighlighted && (
+                            <Star
+                              className="w-3.5 h-3.5 inline shrink-0"
+                              fill="#FCD34D"
+                              color="#F59E0B"
+                            />
+                          )}
+                          {item.skill.nameEn}
+                        </span>
+                        {idx < resolved.skills.length - 1 && (
+                          <span className="text-white/35 mx-2">·</span>
+                        )}
+                      </span>
+                    ))}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
-        </OverlayTransitionWrapper>
-      </div>
+        </div>
+      </OverlayTransitionWrapper>
     </div>
   );
 }
