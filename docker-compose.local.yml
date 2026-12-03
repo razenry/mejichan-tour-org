@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: tour-org-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tour_org
+      POSTGRES_PASSWORD: tour_org_local_dev
+      POSTGRES_DB: tour_org_dev
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - tour_org_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tour_org -d tour_org_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  tour_org_pgdata:

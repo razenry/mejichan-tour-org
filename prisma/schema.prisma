@@ -22,6 +22,10 @@ model Tournament {
   teams                   Team[]
   overlaySettings         OverlaySettings?
   spotlightConfigurations SpotlightConfiguration[]
+  raceSessions            RaceSession[]
+  identityMappings        GameIdentityMapping[]
+  officialResults         OfficialMatchResult[]
+  placementCorrections    PlacementCorrection[]
 }
 
 model Group {
@@ -54,11 +58,15 @@ model Match {
   updatedAt      DateTime @updatedAt
 
   group          Group              @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  matchTeams     MatchTeam[]
-  participants   MatchParticipant[]
-  memberUmas     MemberUma[]
-  matchResults   MatchResult[]
-  overlayMatches OverlaySettings[]
+  matchTeams           MatchTeam[]
+  participants         MatchParticipant[]
+  memberUmas           MemberUma[]
+  matchResults         MatchResult[]
+  overlayMatches       OverlaySettings[]
+  raceSessions         RaceSession[]
+  identityMappings     GameIdentityMapping[]
+  officialResults      OfficialMatchResult[]
+  placementCorrections PlacementCorrection[]
 
   @@index([groupId])
 }
@@ -315,10 +323,12 @@ model MatchParticipant {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  match  Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  team   Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  player Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
-  uma    MemberUma?
+  match              Match                 @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  team               Team                  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player             Player                @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  uma                MemberUma?
+  identityMappings   GameIdentityMapping[]
+  officialPlacements OfficialPlacement[]
 
   @@unique([matchId, playerId])
   @@unique([matchId, gateNumber])
@@ -468,4 +478,138 @@ model OverlaySettings {
 
   @@index([tournamentId])
   @@index([currentMatchId])
+}
+
+// =========================================================================
+// REAL-TIME RACE ENGINE, IDENTITY MAPPING & AUDITABLE RESULTS (Additive)
+// =========================================================================
+
+model RaceSession {
+  id                  String    @id @default(cuid())
+  tournamentId        String
+  matchId             String?
+  externalSessionId   String?
+  raceKey             String?
+  status              String    @default("WAITING_FOR_GAME")
+  simulated           Boolean   @default(false)
+  sourceKind          String?
+  sourceVersion       String?
+  courseDistance      Int?
+  mappingConfirmed    Boolean   @default(false)
+  lastSeq             Int       @default(-1)
+  lastMessageAt       DateTime?
+  reportedFinishOrder Json?
+  liveSnapshot        Json?
+  startedAt           DateTime?
+  completedAt         DateTime?
+  invalidatedAt       DateTime?
+  invalidReason       String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  tournament       Tournament            @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  match            Match?                @relation(fields: [matchId], references: [id], onDelete: SetNull)
+  events           RaceEvent[]
+  identityMappings GameIdentityMapping[]
+
+  @@index([tournamentId])
+  @@index([matchId])
+  @@index([status])
+}
+
+model RaceEvent {
+  id            String   @id @default(cuid())
+  raceSessionId String
+  kind          String
+  gate          Int?
+  detail        String?
+  payload       Json?
+  occurredAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  raceSession RaceSession @relation(fields: [raceSessionId], references: [id], onDelete: Cascade)
+
+  @@index([raceSessionId, occurredAt])
+}
+
+model GameIdentityMapping {
+  id                  String    @id @default(cuid())
+  tournamentId        String
+  matchId             String
+  raceSessionId       String?
+  participantId       String
+  gate                Int
+  detectedCharaName   String
+  detectedTrainerName String?
+  detectedCharaId     Int?
+  confidence          String    @default("manual") // exact, suggested, manual, confirmed
+  confirmed           Boolean   @default(false)
+  confirmedBy         String?
+  confirmedAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  tournament  Tournament       @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  match       Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  raceSession RaceSession?     @relation(fields: [raceSessionId], references: [id], onDelete: SetNull)
+  participant MatchParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, gate])
+  @@unique([matchId, participantId])
+  @@index([tournamentId])
+  @@index([raceSessionId])
+}
+
+model OfficialMatchResult {
+  id           String   @id @default(cuid())
+  tournamentId String
+  matchId      String
+  version      Int      @default(1)
+  status       String   @default("OFFICIAL")
+  origin       String   // telemetry_confirmed, manual
+  confirmedBy  String
+  confirmedAt  DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  tournament Tournament          @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  match      Match               @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  placements OfficialPlacement[]
+
+  @@unique([matchId, version])
+  @@index([tournamentId])
+  @@index([matchId])
+}
+
+model OfficialPlacement {
+  id               String @id @default(cuid())
+  officialResultId String
+  participantId    String
+  rank             Int
+  points           Int
+
+  officialResult OfficialMatchResult @relation(fields: [officialResultId], references: [id], onDelete: Cascade)
+  participant    MatchParticipant    @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([officialResultId, participantId])
+  @@unique([officialResultId, rank])
+  @@index([participantId])
+}
+
+model PlacementCorrection {
+  id           String   @id @default(cuid())
+  tournamentId String
+  matchId      String
+  fromVersion  Int
+  toVersion    Int
+  reason       String
+  actor        String
+  before       Json
+  after        Json
+  createdAt    DateTime @default(now())
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  match      Match      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([tournamentId])
+  @@index([matchId, toVersion])
 }
