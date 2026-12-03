@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { OverlaySettingsUpdateSchema } from "@/lib/validations";
+import { spotlightConfigInclude } from "@/app/api/spotlight/route";
 import { realtimeHub } from "@/lib/events";
 
 export const dynamic = "force-dynamic";
@@ -95,7 +96,7 @@ export async function GET(
       });
     }
 
-    const [focusedCharacter, focusedPlayer] = await Promise.all([
+    const [focusedCharacter, focusedPlayer, activeSpotlightConfig] = await Promise.all([
       overlaySettings.focusedCharacterId
         ? prisma.umaCharacter.findUnique({ where: { id: overlaySettings.focusedCharacterId } })
         : Promise.resolve(null),
@@ -105,6 +106,15 @@ export async function GET(
             include: { teamMembers: { include: { team: true } } },
           })
         : Promise.resolve(null),
+      overlaySettings.activeSpotlightConfigId
+        ? prisma.spotlightConfiguration.findUnique({
+            where: { id: overlaySettings.activeSpotlightConfigId },
+            include: spotlightConfigInclude,
+          })
+        : prisma.spotlightConfiguration.findFirst({
+            where: { tournamentId, isActive: true },
+            include: spotlightConfigInclude,
+          }),
     ]);
 
     return NextResponse.json({
@@ -113,6 +123,7 @@ export async function GET(
         ...overlaySettings,
         focusedCharacter,
         focusedPlayer,
+        activeSpotlightConfig,
       },
     });
   } catch (error) {
@@ -220,6 +231,22 @@ export async function POST(
         overlayThemePreset:
           validated.overlayThemePreset !== undefined ? validated.overlayThemePreset : undefined,
         overlayCustomTheme: customThemeValue,
+        activeSpotlightConfigId:
+          validated.activeSpotlightConfigId !== undefined
+            ? validated.activeSpotlightConfigId
+            : undefined,
+        animationsEnabled:
+          validated.animationsEnabled !== undefined ? validated.animationsEnabled : undefined,
+        transitionStyle:
+          validated.transitionStyle !== undefined ? validated.transitionStyle : undefined,
+        transitionDurationMs:
+          validated.transitionDurationMs !== undefined
+            ? validated.transitionDurationMs
+            : undefined,
+        animationIntensity:
+          validated.animationIntensity !== undefined ? validated.animationIntensity : undefined,
+        reducedMotion:
+          validated.reducedMotion !== undefined ? validated.reducedMotion : undefined,
       },
       create: {
         tournamentId,
@@ -263,6 +290,12 @@ export async function POST(
           validated.overlayCustomTheme === undefined || validated.overlayCustomTheme === null
             ? Prisma.JsonNull
             : (validated.overlayCustomTheme as Prisma.InputJsonValue),
+        activeSpotlightConfigId: validated.activeSpotlightConfigId || null,
+        animationsEnabled: validated.animationsEnabled ?? true,
+        transitionStyle: validated.transitionStyle || "fade-slide",
+        transitionDurationMs: validated.transitionDurationMs ?? 450,
+        animationIntensity: validated.animationIntensity || "normal",
+        reducedMotion: validated.reducedMotion ?? false,
       },
       include: overlayInclude,
     });

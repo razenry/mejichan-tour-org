@@ -162,7 +162,7 @@ export const CustomThemeSchema = z.object({
 export const OverlaySettingsUpdateSchema = z.object({
   tournamentId: z.string().min(1).optional(),
   currentMatchId: z.string().optional().nullable(),
-  overlayMode: z.enum(["lobby", "live", "result", "profile"]).optional(),
+  overlayMode: z.enum(["lobby", "live", "result", "profile", "spotlight"]).optional(),
   focusedCharacterId: z.string().optional().nullable(),
   focusedPlayerId: z.string().optional().nullable(),
   showRosterPanel: z.boolean().optional(),
@@ -212,8 +212,130 @@ export const OverlaySettingsUpdateSchema = z.object({
     .enum(["fresh-green", "forest", "mint", "ocean", "sunset", "dark", "custom"])
     .optional(),
   overlayCustomTheme: CustomThemeSchema.optional().nullable(),
+  // Spotlight & Animation settings
+  activeSpotlightConfigId: z.string().optional().nullable(),
+  animationsEnabled: z.boolean().optional(),
+  transitionStyle: z.enum(["fade", "fade-slide", "scale", "reveal", "blur"]).optional(),
+  transitionDurationMs: z.number().int().min(150).max(1200).optional(),
+  animationIntensity: z.enum(["subtle", "normal", "expressive"]).optional(),
+  reducedMotion: z.boolean().optional(),
 });
 
 export const OverlaySettingsSchema = OverlaySettingsUpdateSchema.extend({
   tournamentId: z.string().min(1),
+});
+
+// =========================================================================
+// UMA SKILL SCHEMAS (Manual-First + Optional Verified Open-Source Import)
+// =========================================================================
+export const UmaSkillCreateSchema = z.object({
+  nameEn: z.string().min(1, "Skill name is required").max(120),
+  nameJp: z.string().max(120).optional().nullable(),
+  localizedName: z.string().max(120).optional().nullable(),
+  description: z.string().max(500).optional().nullable(),
+  activationCondition: z.string().max(300).optional().nullable(),
+  effectDescription: z.string().max(300).optional().nullable(),
+  duration: z.string().max(60).optional().nullable(),
+  cooldown: z.string().max(60).optional().nullable(),
+  category: z.string().max(60).optional().nullable(),
+  skillType: z.string().max(60).optional().nullable(),
+  verificationStatus: z.enum(["verified", "unverified"]).optional().default("unverified"),
+});
+
+export const UmaSkillUpdateSchema = z.object({
+  nameEn: z.string().min(1, "Skill name is required").max(120).optional(),
+  nameJp: z.string().max(120).optional().nullable(),
+  localizedName: z.string().max(120).optional().nullable(),
+  description: z.string().max(500).optional().nullable(),
+  activationCondition: z.string().max(300).optional().nullable(),
+  effectDescription: z.string().max(300).optional().nullable(),
+  duration: z.string().max(60).optional().nullable(),
+  cooldown: z.string().max(60).optional().nullable(),
+  category: z.string().max(60).optional().nullable(),
+  skillType: z.string().max(60).optional().nullable(),
+  verificationStatus: z.enum(["verified", "unverified"]).optional(),
+});
+
+export const SkillImportSchema = z.object({
+  sourceName: z.string().min(1).max(60).default("newmamusume"),
+  sourceVersion: z.string().max(60).optional().nullable(),
+  endpointUrl: z.string().url().optional().nullable(),
+  rawItems: z.array(z.record(z.string(), z.unknown())).max(500).optional(),
+});
+
+// =========================================================================
+// UMA SPOTLIGHT SCHEMAS
+// =========================================================================
+export const SpotlightConfigCreateSchema = z.object({
+  tournamentId: z.string().min(1),
+  name: z.string().min(1, "Spotlight name is required").max(100),
+  description: z.string().max(300).optional().nullable(),
+  presentationMode: z.enum(["single", "sequential", "multi"]).default("single"),
+  displayDurationSec: z.number().int().min(3).max(60).default(8),
+  autoAdvance: z.boolean().default(false),
+  loop: z.boolean().default(true),
+});
+
+export const SpotlightConfigUpdateSchema = z.object({
+  name: z.string().min(1).max(100).optional(),
+  description: z.string().max(300).optional().nullable(),
+  presentationMode: z.enum(["single", "sequential", "multi"]).optional(),
+  status: z.enum(["draft", "published"]).optional(),
+  isActive: z.boolean().optional(),
+  autoAdvance: z.boolean().optional(),
+  displayDurationSec: z.number().int().min(3).max(60).optional(),
+  loop: z.boolean().optional(),
+  activeEntryIndex: z.number().int().min(0).max(50).optional(),
+  isPaused: z.boolean().optional(),
+  showTeam: z.boolean().optional(),
+  showRunningStyle: z.boolean().optional(),
+  showSkills: z.boolean().optional(),
+  showTrainerSubtitle: z.boolean().optional(),
+  showDescription: z.boolean().optional(),
+});
+
+export const SpotlightEntryAddSchema = z.object({
+  configurationId: z.string().min(1),
+  items: z
+    .array(
+      z.object({
+        charaId: z.number().int().positive(),
+        outfitId: z.number().int().positive().optional().nullable(),
+        playerId: z.string().optional().nullable(),
+      })
+    )
+    .min(1)
+    .max(30),
+});
+
+export const SpotlightSkillAssignmentInputSchema = z.object({
+  skillId: z.string().min(1),
+  customDescription: z.string().max(300).optional().nullable(),
+  displayOrder: z.number().int().min(0).max(50),
+  isHighlighted: z.boolean().default(false),
+});
+
+export const SpotlightEntryUpdateSchema = z.object({
+  entryId: z.string().min(1),
+  playerId: z.string().optional().nullable(),
+  customTrainerName: z.string().max(80).optional().nullable(),
+  customTrainerSubtitle: z.string().max(120).optional().nullable(),
+  customTrainerAvatar: z.string().optional().nullable(),
+  customDescription: z.string().max(400).optional().nullable(),
+  runningStyle: z.string().max(30).optional().nullable(),
+  status: z.enum(["draft", "published"]).optional(),
+  displayOrder: z.number().int().min(0).max(100).optional(),
+  skills: z.array(SpotlightSkillAssignmentInputSchema).max(20).optional(),
+});
+
+export const SpotlightEntryReorderSchema = z.object({
+  configurationId: z.string().min(1),
+  orders: z
+    .array(
+      z.object({
+        entryId: z.string().min(1),
+        displayOrder: z.number().int().min(0).max(100),
+      })
+    )
+    .min(1),
 });

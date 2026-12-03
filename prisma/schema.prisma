@@ -18,9 +18,10 @@ model Tournament {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  groups          Group[]
-  teams           Team[]
-  overlaySettings OverlaySettings?
+  groups                  Group[]
+  teams                   Team[]
+  overlaySettings         OverlaySettings?
+  spotlightConfigurations SpotlightConfiguration[]
 }
 
 model Group {
@@ -89,10 +90,11 @@ model Player {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  teamMembers  TeamMember[]
-  participants MatchParticipant[]
-  memberUmas   MemberUma[]
-  matchResults MatchResult[]
+  teamMembers      TeamMember[]
+  participants     MatchParticipant[]
+  memberUmas       MemberUma[]
+  matchResults     MatchResult[]
+  spotlightEntries SpotlightEntry[]
 }
 
 model TeamMember {
@@ -134,9 +136,10 @@ model UmaCharacter {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  outfits      UmaOutfit[]
-  memberUmas   MemberUma[]
-  matchResults MatchResult[]
+  outfits          UmaOutfit[]
+  memberUmas       MemberUma[]
+  matchResults     MatchResult[]
+  spotlightEntries SpotlightEntry[]
 }
 
 model UmaOutfit {
@@ -159,27 +162,117 @@ model UmaOutfit {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  character    UmaCharacter  @relation(fields: [characterId], references: [id], onDelete: Cascade)
-  outfitSkills OutfitSkill[]
-  memberUmas   MemberUma[]
+  character        UmaCharacter     @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  outfitSkills     OutfitSkill[]
+  memberUmas       MemberUma[]
+  spotlightEntries SpotlightEntry[]
 
   @@index([characterId])
 }
 
 model UmaSkill {
-  id          String   @id @default(cuid())
-  skillId     Int      @unique
-  nameEn      String
-  nameJp      String?
-  description String?
-  iconImg     String?
-  category    String?
-  source      String?
-  sourceId    String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  skillId             Int?     @unique
+  externalId          String?  @unique
+  nameEn              String
+  nameJp              String?
+  localizedName       String?
+  description         String?
+  activationCondition String?
+  effectDescription   String?
+  duration            String?
+  cooldown            String?
+  iconImg             String?
+  category            String?
+  skillType           String?
+  source              String   @default("manual") // manual, newmamusume, imported
+  sourceId            String?
+  sourceVersion       String?
+  provenance          String   @default("manual") // manual, imported, corrected
+  verificationStatus  String   @default("unverified") // verified, unverified
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  outfitSkills OutfitSkill[]
+  outfitSkills         OutfitSkill[]
+  spotlightAssignments SpotlightSkillAssignment[]
+
+  @@index([nameEn])
+  @@index([provenance])
+}
+
+model SpotlightConfiguration {
+  id                  String   @id @default(cuid())
+  tournamentId        String
+  name                String
+  description         String?
+  presentationMode    String   @default("single") // single, sequential, multi
+  status              String   @default("draft") // draft, published
+  isActive            Boolean  @default(false)
+  autoAdvance         Boolean  @default(false)
+  displayDurationSec  Int      @default(8)
+  loop                Boolean  @default(true)
+  activeEntryIndex    Int      @default(0)
+  isPaused            Boolean  @default(false)
+  showTeam            Boolean  @default(true)
+  showRunningStyle    Boolean  @default(true)
+  showSkills          Boolean  @default(true)
+  showTrainerSubtitle Boolean  @default(true)
+  showDescription     Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tournament Tournament       @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  entries    SpotlightEntry[]
+
+  @@index([tournamentId])
+  @@index([status])
+}
+
+model SpotlightEntry {
+  id                    String   @id @default(cuid())
+  configurationId       String
+  characterId           String
+  outfitId              String
+  playerId              String?
+  customTrainerName     String?
+  customTrainerSubtitle String?
+  customTrainerAvatar   String?
+  customDescription     String?
+  runningStyle          String?
+  status                String   @default("draft") // draft, published
+  displayOrder          Int      @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  configuration SpotlightConfiguration     @relation(fields: [configurationId], references: [id], onDelete: Cascade)
+  character     UmaCharacter               @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  outfit        UmaOutfit                  @relation(fields: [outfitId], references: [id], onDelete: Cascade)
+  player        Player?                    @relation(fields: [playerId], references: [id], onDelete: SetNull)
+  skills        SpotlightSkillAssignment[]
+
+  @@unique([configurationId, outfitId])
+  @@index([configurationId])
+  @@index([characterId])
+  @@index([outfitId])
+  @@index([playerId])
+}
+
+model SpotlightSkillAssignment {
+  id                String   @id @default(cuid())
+  spotlightEntryId  String
+  skillId           String
+  customDescription String?
+  displayOrder      Int      @default(0)
+  isHighlighted     Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  spotlightEntry SpotlightEntry @relation(fields: [spotlightEntryId], references: [id], onDelete: Cascade)
+  skill          UmaSkill       @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([spotlightEntryId, skillId])
+  @@index([spotlightEntryId])
+  @@index([skillId])
 }
 
 model OutfitSkill {
@@ -341,9 +434,16 @@ model OverlaySettings {
   maxOverlayWidth        Int?
   maxOverlayHeight       Int?
   opaqueBackground       Boolean  @default(false)
-  overlayThemePreset     String   @default("fresh-green") // fresh-green, forest, mint, ocean, sunset, dark, custom
-  overlayCustomTheme     Json?
-  updatedAt              DateTime @updatedAt
+  overlayThemePreset      String   @default("fresh-green") // fresh-green, forest, mint, ocean, sunset, dark, custom
+  overlayCustomTheme      Json?
+  // Spotlight & Broadcast Animation Settings
+  activeSpotlightConfigId String?
+  animationsEnabled       Boolean  @default(true)
+  transitionStyle         String   @default("fade-slide") // fade, fade-slide, scale, reveal, blur
+  transitionDurationMs    Int      @default(450)
+  animationIntensity      String   @default("normal") // subtle, normal, expressive
+  reducedMotion           Boolean  @default(false)
+  updatedAt               DateTime @updatedAt
 
   tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   currentMatch Match?     @relation(fields: [currentMatchId], references: [id], onDelete: SetNull)

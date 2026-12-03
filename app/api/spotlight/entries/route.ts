@@ -1,0 +1,269 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import {
+  SpotlightEntryAddSchema,
+  SpotlightEntryReorderSchema,
+  SpotlightEntryUpdateSchema,
+} from "@/lib/validations";
+import { getOrFetchCharacterDetail, getCharacterOutfits } from "@/lib/umapyoi";
+import { spotlightConfigInclude } from "@/app/api/spotlight/route";
+import { realtimeHub } from "@/lib/events";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Add one or multiple Uma character/outfit entries to a Spotlight configuration.
+ * Reuses existing UmaCharacter & UmaOutfit catalog records and prevents duplicate outfits.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const validated = SpotlightEntryAddSchema.parse(body);
+
+    const config = await prisma.spotlightConfiguration.findUnique({
+      where: { id: validated.configurationId },
+      include: { entries: true },
+    });
+    if (!config) {
+      return NextResponse.json(
+        { success: false, error: "Spotlight configuration not found" },
+        { status: 404 }
+      );
+    }
+
+    let nextOrder = config.entries.length;
+    const addedIds: string[] = [];
+    const skippedOutfits: number[] = [];
+
+    for (const item of validated.items) {
+      const character = await getOrFetchCharacterDetail(item.charaId);
+      const outfits = await getCharacterOutfits(item.charaId);
+      const targetOutfit = item.outfitId
+        ? outfits.find((o) => o.outfitId === item.outfitId) || outfits[0]
+        : outfits[0];
+
+      if (!targetOutfit) continue;
+
+      const duplicate = await prisma.spotlightEntry.findUnique({
+        where: {
+          configurationId_outfitId: {
+            configurationId: config.id,
+            outfitId: targetOutfit.id,
+          },
+        },
+      });
+      if (duplicate) {
+        if (targetOutfit.outfitId) skippedOutfits.push(targetOutfit.outfitId);
+        continue;
+      }
+
+      const created = await prisma.spotlightEntry.create({
+        data: {
+          configurationId: config.id,
+          characterId: character.id,
+          outfitId: targetOutfit.id,
+          playerId: item.playerId || null,
+          runningStyle: targetOutfit.runningStyle || null,
+          status: config.status === "published" ? "published" : "draft",
+          displayOrder: nextOrder++,
+        },
+      });
+      addedIds.push(created.id);
+    }
+
+    const refreshed = await prisma.spotlightConfiguration.findUnique({
+      where: { id: config.id },
+      include: spotlightConfigInclude,
+    });
+
+    realtimeHub.broadcast(config.tournamentId, "spotlight_updated", {
+      configId: config.id,
+    });
+
+    return NextResponse.json({
+      success: true,
+      data: refreshed,
+      meta: { addedCount: addedIds.length, skippedDuplicates: skippedOutfits.length },
+    });
+  } catch (error: unknown) {
+    console.error("Error adding spotlight entries:", error);
+    const message = error instanceof Error ? error.message : "Failed to add spotlight entries";
+    return NextResponse.json({ success: false, error: message }, { status: 400 });
+  }
+}
+
+/**
+ * Update a Spotlight entry's trainer details, running style, status, and skill assignments
+ * atomically in a database transaction. Never mutates the underlying Player/UmaCharacter/UmaOutfit!
+ */
+export async function PUT(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const validated = SpotlightEntryUpdateSchema.parse(body);
+
+    const existing = await prisma.spotlightEntry.findUnique({
+      where: { id: validated.entryId },
+      include: { configuration: true },
+    });
+    if (!existing) {
+      return NextResponse.json(
+        { success: false, error: "Spotlight entry not found" },
+        { status: 404 }
+      );
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.spotlightEntry.update({
+        where: { id: existing.id },
+        data: {
+          playerId: validated.playerId !== undefined ? validated.playerId || null : undefined,
+          customTrainerName:
+            validated.customTrainerName !== undefined
+              ? validated.customTrainerName?.trim() || null
+              : undefined,
+          customTrainerSubtitle:
+            validated.customTrainerSubtitle !== undefined
+              ? validated.customTrainerSubtitle?.trim() || null
+              : undefined,
+          customTrainerAvatar:
+            validated.customTrainerAvatar !== undefined
+              ? validated.customTrainerAvatar || null
+              : undefined,
+          customDescription:
+            validated.customDescription !== undefined
+              ? validated.customDescription?.trim() || null
+              : undefined,
+          runningStyle:
+            validated.runningStyle !== undefined
+              ? validated.runningStyle?.trim() || null
+              : undefined,
+          status: validated.status,
+          displayOrder: validated.displayOrder,
+        },
+      });
+
+      if (validated.skills !== undefined) {
+        await tx.spotlightSkillAssignment.deleteMany({
+          where: { spotlightEntryId: existing.id },
+        });
+        if (validated.skills.length > 0) {
+          // Deduplicate by skillId while preserving order
+          const seen = new Set<string>();
+          const uniqueSkills = validated.skills.filter((s) => {
+            if (seen.has(s.skillId)) return false;
+            seen.add(s.skillId);
+            return true;
+          });
+          await tx.spotlightSkillAssignment.createMany({
+            data: uniqueSkills.map((s, idx) => ({
+              spotlightEntryId: existing.id,
+              skillId: s.skillId,
+              customDescription: s.customDescription?.trim() || null,
+              displayOrder: idx,
+              isHighlighted: Boolean(s.isHighlighted),
+            })),
+          });
+        }
+      }
+
+      return tx.spotlightConfiguration.findUnique({
+        where: { id: existing.configurationId },
+        include: spotlightConfigInclude,
+      });
+    });
+
+    realtimeHub.broadcast(existing.configuration.tournamentId, "spotlight_updated", {
+      configId: existing.configurationId,
+    });
+
+    return NextResponse.json({ success: true, data: updated });
+  } catch (error: unknown) {
+    console.error("Error updating spotlight entry:", error);
+    const message = error instanceof Error ? error.message : "Failed to update spotlight entry";
+    return NextResponse.json({ success: false, error: message }, { status: 400 });
+  }
+}
+
+/**
+ * Reorder Spotlight entries inside a configuration.
+ */
+export async function PATCH(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const validated = SpotlightEntryReorderSchema.parse(body);
+
+    const config = await prisma.spotlightConfiguration.findUnique({
+      where: { id: validated.configurationId },
+    });
+    if (!config) {
+      return NextResponse.json(
+        { success: false, error: "Spotlight configuration not found" },
+        { status: 404 }
+      );
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      for (const item of validated.orders) {
+        await tx.spotlightEntry.updateMany({
+          where: { id: item.entryId, configurationId: config.id },
+          data: { displayOrder: item.displayOrder },
+        });
+      }
+      return tx.spotlightConfiguration.findUnique({
+        where: { id: config.id },
+        include: spotlightConfigInclude,
+      });
+    });
+
+    realtimeHub.broadcast(config.tournamentId, "spotlight_updated", {
+      configId: config.id,
+    });
+
+    return NextResponse.json({ success: true, data: updated });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to reorder entries";
+    return NextResponse.json({ success: false, error: message }, { status: 400 });
+  }
+}
+
+/**
+ * Remove a Spotlight entry without deleting the underlying UmaCharacter, UmaOutfit, or Player!
+ */
+export async function DELETE(req: NextRequest) {
+  try {
+    const entryId = req.nextUrl.searchParams.get("entryId");
+    if (!entryId) {
+      return NextResponse.json(
+        { success: false, error: "entryId query parameter is required" },
+        { status: 400 }
+      );
+    }
+
+    const existing = await prisma.spotlightEntry.findUnique({
+      where: { id: entryId },
+      include: { configuration: true },
+    });
+    if (!existing) {
+      return NextResponse.json(
+        { success: false, error: "Spotlight entry not found" },
+        { status: 404 }
+      );
+    }
+
+    await prisma.spotlightEntry.delete({ where: { id: entryId } });
+
+    const refreshed = await prisma.spotlightConfiguration.findUnique({
+      where: { id: existing.configurationId },
+      include: spotlightConfigInclude,
+    });
+
+    realtimeHub.broadcast(existing.configuration.tournamentId, "spotlight_updated", {
+      configId: existing.configurationId,
+    });
+
+    return NextResponse.json({ success: true, data: refreshed });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to remove entry";
+    return NextResponse.json({ success: false, error: message }, { status: 400 });
+  }
+}

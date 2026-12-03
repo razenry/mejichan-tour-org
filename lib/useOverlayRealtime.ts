@@ -10,11 +10,114 @@ import type {
   SpacingToken,
 } from "@/lib/overlayLayout";
 
+export interface SpotlightSkillDTO {
+  id: string;
+  nameEn: string;
+  nameJp?: string | null;
+  localizedName?: string | null;
+  description?: string | null;
+  activationCondition?: string | null;
+  effectDescription?: string | null;
+  duration?: string | null;
+  cooldown?: string | null;
+  category?: string | null;
+  skillType?: string | null;
+  source: string;
+  provenance: string;
+  verificationStatus: string;
+}
+
+export interface SpotlightEntryDTO {
+  id: string;
+  configurationId: string;
+  characterId: string;
+  outfitId: string;
+  playerId?: string | null;
+  customTrainerName?: string | null;
+  customTrainerSubtitle?: string | null;
+  customTrainerAvatar?: string | null;
+  customDescription?: string | null;
+  runningStyle?: string | null;
+  status: "draft" | "published";
+  displayOrder: number;
+  character: {
+    id: string;
+    charaId: number;
+    nameEn: string;
+    nameJp: string;
+    thumbImg: string;
+    detailImg?: string | null;
+    iconImg?: string | null;
+    colorMain?: string | null;
+    colorSub?: string | null;
+    slogan?: string | null;
+    profile?: string | null;
+    height?: number | null;
+    weight?: string | null;
+  };
+  outfit: {
+    id: string;
+    outfitId: number | null;
+    titleEn?: string | null;
+    titleJp?: string | null;
+    outfitName?: string | null;
+    thumbImg?: string | null;
+    renderImg?: string | null;
+    rarity?: number | null;
+    runningStyle?: string | null;
+  };
+  player?: {
+    id: string;
+    name: string;
+    playerKey?: string | null;
+    avatarUrl?: string | null;
+    teamMembers?: Array<{
+      team: {
+        id: string;
+        name: string;
+        shortName?: string | null;
+        color: string;
+        logoUrl?: string | null;
+      };
+    }>;
+  } | null;
+  skills: Array<{
+    id: string;
+    skillId: string;
+    customDescription?: string | null;
+    displayOrder: number;
+    isHighlighted: boolean;
+    skill: SpotlightSkillDTO;
+  }>;
+}
+
+export interface SpotlightConfigDTO {
+  id: string;
+  tournamentId: string;
+  name: string;
+  description?: string | null;
+  presentationMode: "single" | "sequential" | "multi";
+  status: "draft" | "published";
+  isActive: boolean;
+  autoAdvance: boolean;
+  displayDurationSec: number;
+  loop: boolean;
+  activeEntryIndex: number;
+  isPaused: boolean;
+  showTeam: boolean;
+  showRunningStyle: boolean;
+  showSkills: boolean;
+  showTrainerSubtitle: boolean;
+  showDescription: boolean;
+  updatedAt: string;
+  entries: SpotlightEntryDTO[];
+}
+
 export interface OverlayData {
   id: string;
   tournamentId: string;
   currentMatchId: string | null;
-  overlayMode: "lobby" | "live" | "result" | "profile";
+  overlayMode: "lobby" | "live" | "result" | "profile" | "spotlight";
   focusedCharacterId: string | null;
   focusedPlayerId: string | null;
   showRosterPanel: boolean;
@@ -51,6 +154,13 @@ export interface OverlayData {
   opaqueBackground?: boolean;
   overlayThemePreset?: ThemePresetId;
   overlayCustomTheme?: Partial<CustomThemeColors> | null;
+  activeSpotlightConfigId?: string | null;
+  animationsEnabled?: boolean;
+  transitionStyle?: "fade" | "fade-slide" | "scale" | "reveal" | "blur";
+  transitionDurationMs?: number;
+  animationIntensity?: "subtle" | "normal" | "expressive";
+  reducedMotion?: boolean;
+  activeSpotlightConfig?: SpotlightConfigDTO | null;
   updatedAt: string;
   tournament: {
     id: string;
