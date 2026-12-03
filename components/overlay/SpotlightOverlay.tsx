@@ -27,6 +27,9 @@ function resolveCanonicalEntryData(entry: SpotlightEntryDTO) {
       ? entry.outfit.outfitSkills
       : entry.skills || [];
 
+  const umaAptitudes = entry.umaAptitudes || entry.outfit?.umaAptitudes || null;
+  const umaStats = entry.umaStats || entry.outfit?.umaStats || null;
+
   return {
     trainerName,
     trainerSubtitle,
@@ -34,6 +37,8 @@ function resolveCanonicalEntryData(entry: SpotlightEntryDTO) {
     runningStyle,
     description,
     skills: canonicalSkills,
+    umaAptitudes,
+    umaStats,
   };
 }
 
@@ -365,10 +370,26 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
 
   // Headline mirrors Reference 2: Trainer Name as hero (or Character Name if no trainer)
   const heroHeading = resolved.trainerName || activeEntry.character.nameEn;
+  const apt = resolved.umaAptitudes;
+  const stats = resolved.umaStats;
+
+  const hasAptitudes = Boolean(apt?.surface || apt?.distance || apt?.style);
+  const hasStats = Boolean(
+    stats &&
+      (stats.speed != null ||
+        stats.stamina != null ||
+        stats.power != null ||
+        stats.guts != null ||
+        stats.wisdom != null)
+  );
+
   const subMetaParts = [
-    resolved.trainerName ? activeEntry.character.nameEn : activeEntry.character.nameJp || null,
-    outfitLabel,
+    stats?.rank || null,
+    stats?.score != null ? String(stats.score) : null,
     style ? style.label : null,
+    stats?.popularity != null ? `Popular #${stats.popularity}` : null,
+    !stats?.rank && resolved.trainerName ? activeEntry.character.nameEn : null,
+    !stats?.rank ? outfitLabel : null,
     trainerSubtitle,
   ].filter(Boolean);
 
@@ -493,51 +514,116 @@ export function SpotlightOverlay({ data }: SpotlightOverlayProps) {
                 )}
               </div>
 
-              {/* Clean Structured Attribute Row (Only Real Data — Zero Fabricated Stats) */}
-              <div
-                className="uma-stagger-in grid grid-cols-3 gap-6 py-1"
-                style={{ "--uma-delay": "120ms" } as React.CSSProperties}
-              >
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
-                    CHARACTER
-                  </span>
-                  <span
-                    className={`${
-                      is720p ? "text-lg" : "text-2xl"
-                    } font-black font-display text-white mt-1 block truncate`}
-                  >
-                    {activeEntry.character.nameEn}
-                  </span>
+              {/* APTITUDE ROW (SURFACE / DISTANCE / STYLE) — Matches Reference Screenshot */}
+              {hasAptitudes && (
+                <div
+                  className="uma-stagger-in grid grid-cols-3 gap-6 py-1"
+                  style={{ "--uma-delay": "110ms" } as React.CSSProperties}
+                >
+                  {(
+                    [
+                      { label: "SURFACE", value: apt?.surface },
+                      { label: "DISTANCE", value: apt?.distance },
+                      { label: "STYLE", value: apt?.style },
+                    ] as const
+                  ).map((item) => (
+                    <div key={item.label}>
+                      <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
+                        {item.label}
+                      </span>
+                      <span
+                        className={`${
+                          is720p ? "text-2xl" : "text-3xl"
+                        } font-black font-display mt-1 block`}
+                        style={{
+                          color: item.value === "S" ? "#FDE68A" : "#FFFFFF",
+                        }}
+                      >
+                        {item.value || "—"}
+                      </span>
+                    </div>
+                  ))}
                 </div>
+              )}
 
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
-                    OUTFIT
-                  </span>
-                  <span
-                    className={`${
-                      is720p ? "text-lg" : "text-2xl"
-                    } font-black font-display text-white mt-1 block truncate`}
-                  >
-                    {outfitLabel}
-                  </span>
+              {/* 5-STAT ROW (SPEED / STAMINA / POWER / GUTS / WISDOM) — Matches Reference Screenshot */}
+              {hasStats && (
+                <div
+                  className="uma-stagger-in grid grid-cols-5 gap-4 py-1"
+                  style={{ "--uma-delay": "145ms" } as React.CSSProperties}
+                >
+                  {(
+                    [
+                      { label: "SPEED", value: stats?.speed },
+                      { label: "STAMINA", value: stats?.stamina },
+                      { label: "POWER", value: stats?.power },
+                      { label: "GUTS", value: stats?.guts },
+                      { label: "WISDOM", value: stats?.wisdom },
+                    ] as const
+                  ).map((st) => (
+                    <div key={st.label}>
+                      <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
+                        {st.label}
+                      </span>
+                      <span
+                        className={`${
+                          is720p ? "text-xl" : "text-3xl"
+                        } font-black font-mono tabular-nums text-white mt-1 block`}
+                      >
+                        {st.value != null ? st.value : "—"}
+                      </span>
+                    </div>
+                  ))}
                 </div>
+              )}
 
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
-                    STYLE
-                  </span>
-                  <span
-                    className={`${
-                      is720p ? "text-lg" : "text-2xl"
-                    } font-black font-display mt-1 block truncate`}
-                    style={{ color: style ? "#FDE68A" : "#FFFFFF" }}
-                  >
-                    {style ? style.label : "—"}
-                  </span>
+              {/* Fallback Character / Outfit / Style Row when no Aptitudes or Stats entered yet */}
+              {!hasAptitudes && !hasStats && (
+                <div
+                  className="uma-stagger-in grid grid-cols-3 gap-6 py-1"
+                  style={{ "--uma-delay": "120ms" } as React.CSSProperties}
+                >
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
+                      CHARACTER
+                    </span>
+                    <span
+                      className={`${
+                        is720p ? "text-lg" : "text-2xl"
+                      } font-black font-display text-white mt-1 block truncate`}
+                    >
+                      {activeEntry.character.nameEn}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
+                      OUTFIT
+                    </span>
+                    <span
+                      className={`${
+                        is720p ? "text-lg" : "text-2xl"
+                      } font-black font-display text-white mt-1 block truncate`}
+                    >
+                      {outfitLabel}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45 block">
+                      STYLE
+                    </span>
+                    <span
+                      className={`${
+                        is720p ? "text-lg" : "text-2xl"
+                      } font-black font-display mt-1 block truncate`}
+                      style={{ color: style ? "#FDE68A" : "#FFFFFF" }}
+                    >
+                      {style ? style.label : "—"}
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Optional Character / Operator Bio Note */}
               {introText && (

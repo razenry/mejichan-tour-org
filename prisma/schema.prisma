@@ -159,6 +159,8 @@ model UmaOutfit {
   description     String?
   trainerPlayerId String?
   trainerSubtitle String?
+  umaAptitudes    Json?
+  umaStats        Json?
   gametoraId      String?
   source          String?
   sourceId        String?
@@ -245,6 +247,8 @@ model SpotlightEntry {
   customTrainerAvatar   String?
   customDescription     String?
   runningStyle          String?
+  umaAptitudes          Json?
+  umaStats              Json?
   status                String   @default("draft") // draft, published
   displayOrder          Int      @default(0)
   createdAt             DateTime @default(now())

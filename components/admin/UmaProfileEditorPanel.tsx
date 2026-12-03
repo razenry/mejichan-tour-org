@@ -4,7 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { RUNNING_STYLE_OPTIONS, normalizeRunningStyle } from "@/lib/overlayLayout";
 import { getProvenanceBadge } from "@/components/admin/SkillManagerModal";
-import type { SpotlightSkillDTO } from "@/lib/useOverlayRealtime";
+import { UmaStatsAptitudeEditor } from "@/components/admin/UmaStatsAptitudeEditor";
+import type {
+  SpotlightSkillDTO,
+  UmaAptitudesDTO,
+  UmaStatsDTO,
+} from "@/lib/useOverlayRealtime";
 import {
   Search,
   Save,
@@ -31,6 +36,8 @@ export interface UmaProfileDTO {
   description?: string | null;
   trainerPlayerId?: string | null;
   trainerSubtitle?: string | null;
+  umaAptitudes?: UmaAptitudesDTO | null;
+  umaStats?: UmaStatsDTO | null;
   character: {
     id: string;
     charaId: number;
@@ -92,6 +99,8 @@ export function UmaProfileEditorPanel({
     description: string;
     trainerPlayerId: string;
     trainerSubtitle: string;
+    umaAptitudes: UmaAptitudesDTO;
+    umaStats: UmaStatsDTO;
     skills: Array<{
       skillId: string;
       skill: SpotlightSkillDTO;
@@ -141,6 +150,8 @@ export function UmaProfileEditorPanel({
         description: selectedProfile.description || "",
         trainerPlayerId: selectedProfile.trainerPlayerId || "",
         trainerSubtitle: selectedProfile.trainerSubtitle || "",
+        umaAptitudes: selectedProfile.umaAptitudes || {},
+        umaStats: selectedProfile.umaStats || {},
         skills: (selectedProfile.outfitSkills || []).map((s) => ({
           skillId: s.skillId,
           skill: s.skill,
@@ -177,6 +188,8 @@ export function UmaProfileEditorPanel({
           description: draft.description || null,
           trainerPlayerId: draft.trainerPlayerId || null,
           trainerSubtitle: draft.trainerSubtitle || null,
+          umaAptitudes: draft.umaAptitudes,
+          umaStats: draft.umaStats,
           skills: draft.skills.map((s, idx) => ({
             skillId: s.skillId,
             customDescription: s.customDescription || null,
@@ -422,6 +435,18 @@ export function UmaProfileEditorPanel({
                 className="w-full px-3 py-2 rounded-xl text-xs bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--text-primary)]"
               />
             </div>
+
+            {/* Canonical Aptitude & Stats Editor */}
+            <UmaStatsAptitudeEditor
+              aptitudes={draft.umaAptitudes}
+              stats={draft.umaStats}
+              onChangeAptitudes={(next) =>
+                setDraft((d) => (d ? { ...d, umaAptitudes: next } : d))
+              }
+              onChangeStats={(next) =>
+                setDraft((d) => (d ? { ...d, umaStats: next } : d))
+              }
+            />
 
             {/* Canonical Skills Assignment (OutfitSkill) */}
             <div className="space-y-3 pt-2 border-t border-[var(--border)]">

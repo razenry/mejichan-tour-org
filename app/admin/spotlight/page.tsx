@@ -13,6 +13,7 @@ import {
   getProvenanceBadge,
 } from "@/components/admin/SkillManagerModal";
 import { UmaProfileEditorPanel } from "@/components/admin/UmaProfileEditorPanel";
+import { UmaStatsAptitudeEditor } from "@/components/admin/UmaStatsAptitudeEditor";
 import { useTournaments } from "@/lib/useTournaments";
 import { ErrorState, OverlaySettingsSkeleton } from "@/components/ui/Skeleton";
 import { RUNNING_STYLE_OPTIONS, normalizeRunningStyle } from "@/lib/overlayLayout";
@@ -20,6 +21,8 @@ import type {
   SpotlightConfigDTO,
   SpotlightEntryDTO,
   SpotlightSkillDTO,
+  UmaAptitudesDTO,
+  UmaStatsDTO,
 } from "@/lib/useOverlayRealtime";
 import {
   Sparkles,
@@ -107,6 +110,8 @@ export default function SpotlightAdminPage() {
     customTrainerSubtitle: string;
     customDescription: string;
     runningStyle: string;
+    umaAptitudes: UmaAptitudesDTO;
+    umaStats: UmaStatsDTO;
     status: "draft" | "published";
     skills: Array<{
       skillId: string;
@@ -194,6 +199,10 @@ export default function SpotlightAdminPage() {
         customDescription:
           selectedEntry.customDescription || selectedEntry.outfit?.description || "",
         runningStyle: selectedEntry.runningStyle || selectedEntry.outfit?.runningStyle || "",
+        umaAptitudes:
+          selectedEntry.umaAptitudes || selectedEntry.outfit?.umaAptitudes || {},
+        umaStats:
+          selectedEntry.umaStats || selectedEntry.outfit?.umaStats || {},
         status: selectedEntry.status === "published" ? "published" : "draft",
         skills: canonicalSkills.map((s) => ({
           skillId: s.skillId,
@@ -334,6 +343,8 @@ export default function SpotlightAdminPage() {
           customTrainerSubtitle: entryDraft.customTrainerSubtitle || null,
           customDescription: entryDraft.customDescription || null,
           runningStyle: entryDraft.runningStyle || null,
+          umaAptitudes: entryDraft.umaAptitudes,
+          umaStats: entryDraft.umaStats,
           status: entryDraft.status,
           skills: entryDraft.skills.map((s, idx) => ({
             skillId: s.skillId,
@@ -1164,7 +1175,7 @@ export default function SpotlightAdminPage() {
                           [
                             ["uma", "A. Uma"],
                             ["trainer", "B. Trainer"],
-                            ["running", "C. Running"],
+                            ["running", "C. Stats & Aptitude"],
                             ["skills", `D. Skills (${entryDraft.skills.length})`],
                             ["presentation", "E. Display"],
                           ] as const
@@ -1395,6 +1406,17 @@ export default function SpotlightAdminPage() {
                               <option value="published">Published (Visible on OBS)</option>
                             </select>
                           </div>
+
+                          <UmaStatsAptitudeEditor
+                            aptitudes={entryDraft.umaAptitudes}
+                            stats={entryDraft.umaStats}
+                            onChangeAptitudes={(next) =>
+                              setEntryDraft({ ...entryDraft, umaAptitudes: next })
+                            }
+                            onChangeStats={(next) =>
+                              setEntryDraft({ ...entryDraft, umaStats: next })
+                            }
+                          />
                         </div>
                       )}
 

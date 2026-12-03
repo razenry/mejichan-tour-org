@@ -33,6 +33,23 @@ export interface SpotlightSkillDTO {
   verificationStatus: string;
 }
 
+export interface UmaAptitudesDTO {
+  surface?: string | null;
+  distance?: string | null;
+  style?: string | null;
+}
+
+export interface UmaStatsDTO {
+  rank?: string | null;
+  score?: number | null;
+  popularity?: number | null;
+  speed?: number | null;
+  stamina?: number | null;
+  power?: number | null;
+  guts?: number | null;
+  wisdom?: number | null;
+}
+
 export interface SpotlightEntryDTO {
   id: string;
   configurationId: string;
@@ -44,6 +61,8 @@ export interface SpotlightEntryDTO {
   customTrainerAvatar?: string | null;
   customDescription?: string | null;
   runningStyle?: string | null;
+  umaAptitudes?: UmaAptitudesDTO | null;
+  umaStats?: UmaStatsDTO | null;
   status: "draft" | "published";
   displayOrder: number;
   character: {
@@ -74,6 +93,8 @@ export interface SpotlightEntryDTO {
     description?: string | null;
     trainerPlayerId?: string | null;
     trainerSubtitle?: string | null;
+    umaAptitudes?: UmaAptitudesDTO | null;
+    umaStats?: UmaStatsDTO | null;
     trainerPlayer?: {
       id: string;
       name: string;

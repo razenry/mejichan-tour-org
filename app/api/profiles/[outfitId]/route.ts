@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { UmaProfileUpdateSchema } from "@/lib/validations";
 import { computeProfileCompleteness, umaProfileInclude } from "@/app/api/profiles/route";
@@ -69,6 +70,18 @@ export async function PUT(
             validated.trainerSubtitle !== undefined
               ? validated.trainerSubtitle?.trim() || null
               : undefined,
+          umaAptitudes:
+            validated.umaAptitudes === undefined
+              ? undefined
+              : validated.umaAptitudes === null
+              ? Prisma.JsonNull
+              : (validated.umaAptitudes as Prisma.InputJsonValue),
+          umaStats:
+            validated.umaStats === undefined
+              ? undefined
+              : validated.umaStats === null
+              ? Prisma.JsonNull
+              : (validated.umaStats as Prisma.InputJsonValue),
         },
       });
 

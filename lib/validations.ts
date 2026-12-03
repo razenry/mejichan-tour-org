@@ -331,6 +331,29 @@ export const SpotlightSkillAssignmentInputSchema = z.object({
   isHighlighted: z.boolean().default(false),
 });
 
+export const UmaAptitudesSchema = z
+  .object({
+    surface: z.enum(["S", "A", "B", "C", "D", "E", "F", "G"]).optional().nullable(),
+    distance: z.enum(["S", "A", "B", "C", "D", "E", "F", "G"]).optional().nullable(),
+    style: z.enum(["S", "A", "B", "C", "D", "E", "F", "G"]).optional().nullable(),
+  })
+  .optional()
+  .nullable();
+
+export const UmaStatsSchema = z
+  .object({
+    rank: z.string().max(12).optional().nullable(),
+    score: z.number().int().min(0).max(999999).optional().nullable(),
+    popularity: z.number().int().min(1).max(18).optional().nullable(),
+    speed: z.number().int().min(0).max(3000).optional().nullable(),
+    stamina: z.number().int().min(0).max(3000).optional().nullable(),
+    power: z.number().int().min(0).max(3000).optional().nullable(),
+    guts: z.number().int().min(0).max(3000).optional().nullable(),
+    wisdom: z.number().int().min(0).max(3000).optional().nullable(),
+  })
+  .optional()
+  .nullable();
+
 export const SpotlightEntryUpdateSchema = z.object({
   entryId: z.string().min(1),
   playerId: z.string().optional().nullable(),
@@ -339,6 +362,8 @@ export const SpotlightEntryUpdateSchema = z.object({
   customTrainerAvatar: z.string().optional().nullable(),
   customDescription: z.string().max(400).optional().nullable(),
   runningStyle: z.string().max(30).optional().nullable(),
+  umaAptitudes: UmaAptitudesSchema,
+  umaStats: UmaStatsSchema,
   status: z.enum(["draft", "published"]).optional(),
   displayOrder: z.number().int().min(0).max(100).optional(),
   skills: z.array(SpotlightSkillAssignmentInputSchema).max(20).optional(),
@@ -349,6 +374,8 @@ export const UmaProfileUpdateSchema = z.object({
   description: z.string().max(600).optional().nullable(),
   trainerPlayerId: z.string().optional().nullable(),
   trainerSubtitle: z.string().max(120).optional().nullable(),
+  umaAptitudes: UmaAptitudesSchema,
+  umaStats: UmaStatsSchema,
   skills: z.array(SpotlightSkillAssignmentInputSchema).max(20).optional(),
 });
 

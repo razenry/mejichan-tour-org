@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   SpotlightEntryAddSchema,
@@ -150,6 +151,18 @@ export async function PUT(req: NextRequest) {
             validated.runningStyle !== undefined
               ? validated.runningStyle?.trim() || null
               : undefined,
+          umaAptitudes:
+            validated.umaAptitudes === undefined
+              ? undefined
+              : validated.umaAptitudes === null
+              ? Prisma.JsonNull
+              : (validated.umaAptitudes as Prisma.InputJsonValue),
+          umaStats:
+            validated.umaStats === undefined
+              ? undefined
+              : validated.umaStats === null
+              ? Prisma.JsonNull
+              : (validated.umaStats as Prisma.InputJsonValue),
           status: validated.status,
           displayOrder: validated.displayOrder,
         },
