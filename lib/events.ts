@@ -36,9 +36,11 @@ const globalForRealtime = globalThis as unknown as {
   realtimeHub: RealtimeHub | undefined;
 };
 
+// Always share one hub per Node process. A production build may bundle each route handler
+// separately, so a module-level singleton is not enough: publishers (mutation routes) and the
+// SSE subscriber (/api/realtime) must reach the same instance through globalThis.
+// This is still single-process only. Multiple server processes need an external pub/sub.
 export const realtimeHub = globalForRealtime.realtimeHub ?? new RealtimeHub();
 
-if (process.env.NODE_ENV !== "production") {
-  globalForRealtime.realtimeHub = realtimeHub;
-}
+globalForRealtime.realtimeHub = realtimeHub;
 
