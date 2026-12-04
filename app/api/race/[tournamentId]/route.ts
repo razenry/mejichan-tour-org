@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getRaceSnapshot, raceSessionStore } from "@/lib/race-engine/sessionStore";
 import { getLatestOfficialResult } from "@/lib/race-engine/repository";
 import { normalizeScoringRules } from "@/lib/race-engine/results";
+import type { RoomParticipant } from "@/lib/telemetry/schema";
 import {
   deriveOperatorWorkflow,
   type PresentationMode,
@@ -51,6 +52,54 @@ export async function GET(
         })
       : [];
 
+    // Hydrate latest confirmed RoomSession from Postgres when in-memory room cleared
+    // (e.g., operator left lobby screen or server restarted) so Race Control can still
+    // display the confirmed Mejichan roster and pick Pre-Race Big Three.
+    let persistedConfirmedRoom: {
+      roomId: string;
+      roomName: string | null;
+      entryNum: number | null;
+      currentEntryNum: number | null;
+      raceInstanceId: number | null;
+      isLocalSpectator: boolean;
+      associatedMatchId: string | null;
+      confirmedBy: string | null;
+      confirmedAtMs: number | null;
+      rosterLocked: boolean;
+      participants: RoomParticipant[];
+    } | null = null;
+
+    if (!snapshot.state.room) {
+      const dbRoom = await prisma.roomSession.findFirst({
+        where: {
+          tournamentId,
+          confirmedAt: { not: null },
+          confirmationStatus: { not: "CANCELLED" },
+          ...(matchId ? { OR: [{ matchId }, { matchId: null }] } : {}),
+        },
+        orderBy: [{ confirmedAt: "desc" }, { updatedAt: "desc" }],
+      });
+      if (dbRoom) {
+        const rawRoster = (dbRoom.lockedRaceRoster ?? dbRoom.rosterSnapshot) as unknown;
+        const participants = Array.isArray(rawRoster) ? (rawRoster as RoomParticipant[]) : [];
+        if (participants.length > 0) {
+          persistedConfirmedRoom = {
+            roomId: dbRoom.roomId,
+            roomName: dbRoom.roomName,
+            entryNum: dbRoom.entryNum,
+            currentEntryNum: dbRoom.currentEntryNum,
+            raceInstanceId: dbRoom.raceInstanceId,
+            isLocalSpectator: dbRoom.spectatorDetected,
+            associatedMatchId: dbRoom.matchId,
+            confirmedBy: dbRoom.confirmedBy,
+            confirmedAtMs: dbRoom.confirmedAt ? dbRoom.confirmedAt.getTime() : null,
+            rosterLocked: Boolean(dbRoom.rosterLockedAt),
+            participants,
+          };
+        }
+      }
+    }
+
     const presentationMode = (overlay?.overlayMode ?? "idle") as PresentationMode;
     const preRaceBigThree = (overlay?.preRaceBigThree ?? null) as PreRaceBigThreeState | null;
     const scoringRules = normalizeScoringRules(tournament?.scoringRules);
@@ -67,6 +116,7 @@ export async function GET(
         tournamentId,
         matchId,
         ...snapshot,
+        persistedConfirmedRoom,
         officialResult,
         corrections,
         scoringRules,

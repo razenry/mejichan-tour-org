@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  /* Default Fresh Green & White Design System */
-  --theme-primary: #7bcb9a;
-  --theme-primary-deep: #246b4b;
-  --theme-primary-fg: #ffffff;
-  --theme-secondary: #eff8f1;
-  --theme-accent: #246b4b;
-  --theme-bg: #eff8f1;
-  --theme-surface: #ffffff;
-  --theme-surface-muted: #f5f7f5;
-  --theme-text: #25332b;
-  --theme-text-muted: #607067;
-  --theme-border: #dfe8e1;
-  --theme-yellow: #e9bd54;
-  --theme-blue: #76a9db;
-  --theme-coral: #e78c82;
+  /* Default Broadcast Dark Design System (Unified with Lobby Overlay) */
+  --theme-primary: #facc15;
+  --theme-primary-deep: #eab308;
+  --theme-primary-fg: #09080d;
+  --theme-secondary: #1e192e;
+  --theme-accent: #fde68a;
+  --theme-bg: #09080d;
+  --theme-surface: #12101a;
+  --theme-surface-muted: #191624;
+  --theme-text: #ffffff;
+  --theme-text-muted: #a1a1aa;
+  --theme-border: #2a253d;
+  --theme-yellow: #facc15;
+  --theme-blue: #38bdf8;
+  --theme-coral: #fb7185;
 }
 
 body {
@@ -70,14 +70,14 @@ body:has(.overlay-transparent-root) {
   background: transparent;
 }
 
-/* Subtle checkerboard behind OBS live previews to indicate transparent canvas areas */
+/* Subtle dark checkerboard behind OBS live previews to indicate transparent canvas areas */
 .obs-transparency-grid {
-  background-color: #dce7df;
+  background-color: #0e0c15;
   background-image:
-    linear-gradient(45deg, rgba(36, 107, 75, 0.08) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(36, 107, 75, 0.08) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(36, 107, 75, 0.08) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(36, 107, 75, 0.08) 75%);
+    linear-gradient(45deg, rgba(255, 255, 255, 0.05) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.05) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.05) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.05) 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
 }

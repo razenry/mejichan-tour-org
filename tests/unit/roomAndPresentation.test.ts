@@ -7,6 +7,15 @@ import {
   type PreRaceBigThreeState,
 } from "@/lib/race-engine/presentation";
 import { confirmResult, normalizeScoringRules, pointsFor } from "@/lib/race-engine/results";
+import { extractMatchParticipants } from "@/lib/overlayLayout";
+import {
+  decodeRoomGroundCondition,
+  decodeRoomSeason,
+  decodeRoomWeather,
+  resolveUmaImageUrls,
+} from "@/lib/umaImages";
+import { resolveThemeTokens } from "@/lib/themes";
+import type { OverlayData } from "@/lib/useOverlayRealtime";
 
 const source = { kind: "hachimi-plugin" as const, version: "mejichan-0.1.0", simulated: false };
 
@@ -389,5 +398,147 @@ describe("Mejichan Room Detection, Hybrid Spectator & Roster Locking", () => {
       expect(resM1.value.placements[0].points).toBe(15);
       expect(resM1.value.appliedScoringSnapshot?.version).toBe(1);
     }
+  });
+});
+
+describe("Unified Broadcast Dark Theme, Uma Artwork & Mejichan Overlay Roster Extraction", () => {
+  it("defaults theme tokens to broadcast-dark matching LobbyOverlay", () => {
+    const tokens = resolveThemeTokens(null, null);
+    expect(tokens.id).toBe("broadcast-dark");
+    expect(tokens.isDark).toBe(true);
+    expect(tokens.background).toBe("#09080D");
+    expect(tokens.surface).toBe("#12101A");
+    expect(tokens.primary).toBe("#FACC15");
+  });
+
+  it("resolves GameTora standee & 256px portrait URLs with default costume fallback from cardId", () => {
+    const xmasOguri = resolveUmaImageUrls({ cardId: 100602 });
+    expect(xmasOguri.standeeUrl).toBe(
+      "https://gametora.com/images/umamusume/characters/chara_stand_1006_100602.png",
+    );
+    expect(xmasOguri.portraitUrl).toBe(
+      "https://media.gametora.com/umamusume/characters/portrait/trainee/256/100602.png",
+    );
+    expect(xmasOguri.standeeCandidates).toContain(
+      "https://gametora.com/images/umamusume/characters/chara_stand_1006_100601.png",
+    );
+    expect(xmasOguri.portraitCandidates).toContain(
+      "https://media.gametora.com/umamusume/characters/portrait/trainee/256/100601.png",
+    );
+
+    expect(decodeRoomSeason(1)).toBe("Spring");
+    expect(decodeRoomWeather(2)).toBe("Cloudy");
+    expect(decodeRoomGroundCondition(1)).toBe("Firm");
+    expect(decodeRoomWeather(99)).toBeNull();
+  });
+
+  it("extracts confirmed Mejichan 3x3 room roster into teams, portraits, styles & stats", () => {
+    const overlayData = {
+      id: "ov-1",
+      tournamentId: "t-1",
+      currentMatchId: "m-1",
+      overlayMode: "lobby",
+      showRosterPanel: true,
+      showEventHeader: true,
+      showGateNumbers: true,
+      focusedCharacterId: null,
+      focusedPlayerId: null,
+      updatedAt: new Date().toISOString(),
+      tournament: {
+        id: "t-1",
+        name: "Live Telemetry Test Cup",
+        day: "Day 1",
+        status: "Live",
+        teams: [],
+      },
+      currentMatch: {
+        id: "m-1",
+        matchNumber: 1,
+        title: "Match 1",
+        status: "Ready",
+        raceType: "Medium",
+        trackName: "Tokyo",
+        distance: 2400,
+        weather: "Sunny",
+        trackCondition: "Firm",
+        group: { id: "g-1", name: "Group A" },
+        participants: [],
+        matchTeams: [],
+        memberUmas: [],
+        matchResults: [],
+      },
+      confirmedRoom: {
+        roomId: "17638433",
+        roomName: "CM 23 Open",
+        entryNum: 9,
+        currentEntryNum: 9,
+        isLocalSpectator: true,
+        associatedMatchId: "m-1",
+        rosterLocked: false,
+        liveConnected: true,
+        participants: [
+          {
+            viewerId: 1,
+            name: "Pet",
+            joinType: 1,
+            isSpectator: false,
+            trainedCharas: [
+              {
+                trainedCharaId: 101,
+                cardId: 100602,
+                name: "Oguri Cap",
+                runningStyle: 2,
+                speed: 1200,
+                stamina: 900,
+                power: 1100,
+                guts: 600,
+                wiz: 800,
+                rankScore: 14300,
+              },
+              { trainedCharaId: 102, cardId: 102001, name: "Seiun Sky", runningStyle: 1, rankScore: 14100 },
+              { trainedCharaId: 103, cardId: 106001, name: "Nice Nature", runningStyle: 3, rankScore: 13800 },
+            ],
+          },
+          {
+            viewerId: 2,
+            name: "Tsyki ",
+            joinType: 1,
+            isSpectator: false,
+            trainedCharas: [
+              { trainedCharaId: 201, cardId: 106802, name: "Kitasan Black", runningStyle: 1, rankScore: 14500 },
+            ],
+          },
+          {
+            viewerId: 99,
+            name: "Ojol X Banted",
+            joinType: 2,
+            isSpectator: true,
+            trainedCharas: [],
+          },
+        ],
+      },
+      focusedCharacter: null,
+      focusedPlayer: null,
+    } as unknown as OverlayData;
+
+    const { participants, teams } = extractMatchParticipants(overlayData);
+    expect(teams).toHaveLength(2); // Spectator excluded!
+    expect(participants).toHaveLength(4);
+    expect(teams[0].teamName).toBe("Pet");
+    expect(teams[1].teamName).toBe("Tsyki"); // Trailing space trimmed!
+    expect(participants[0].uma?.characterName).toBe("Oguri Cap");
+    expect(participants[0].uma?.avatarImg).toContain("portrait/trainee/256/100602.png");
+    expect(participants[0].uma?.renderImg).toContain("chara_stand_1006_100602.png");
+    expect(participants[0].runningStyle?.code).toBe("Pace");
+    expect(participants[0].uma?.rankScore).toBe(14300);
+    expect(participants[0].uma?.stats?.speed).toBe(1200);
+
+    // Match-isolation guardrail: room bound to m-1 must NOT apply when viewing m-2
+    const otherMatchData = {
+      ...overlayData,
+      currentMatch: { ...overlayData.currentMatch!, id: "m-2" },
+    } as unknown as OverlayData;
+    const otherResult = extractMatchParticipants(otherMatchData);
+    expect(otherResult.participants).toHaveLength(0);
   });
 });

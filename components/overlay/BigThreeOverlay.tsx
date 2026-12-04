@@ -9,6 +9,9 @@ import {
   BroadcastViewport,
 } from "@/components/overlay/BroadcastPrimitives";
 import { checkBigThreeRosterMismatch } from "@/lib/race-engine/presentation";
+import { extractMatchParticipants, normalizeRunningStyle } from "@/lib/overlayLayout";
+import { resolveUmaImageUrls } from "@/lib/umaImages";
+import { UmaArtwork } from "@/components/overlay/UmaArtwork";
 import { AlertTriangle, Award, Crown, Sparkles, Trophy } from "lucide-react";
 
 interface BigThreeOverlayProps {
@@ -24,8 +27,9 @@ interface ResolvedBigThreeCard {
   teamName: string | null;
   teamColor: string;
   outfitName: string | null;
-  portraitUrl: string | null;
+  artworkUrls: string[];
   runningStyle: string | null;
+  rankScore: number | null;
   points: number | null;
   subtitle: string | null;
 }
@@ -59,21 +63,39 @@ export function BigThreeOverlay({ data, mode }: BigThreeOverlayProps) {
   let cards: ResolvedBigThreeCard[] = [];
   let mismatchWarnings: string[] = [];
 
+  const { participants: normalizedParticipants } = extractMatchParticipants(data);
+
   if (!isPostRace) {
     const pre = data.preRaceBigThree;
     if (pre && pre.entries.length > 0) {
       cards = pre.entries.slice(0, 3).map((e, idx) => {
         const slot = ((idx + 1) as 1 | 2 | 3);
+        const matched = normalizedParticipants.find(
+          (p) =>
+            p.uma?.characterName.trim().toLowerCase() === e.charaName.trim().toLowerCase() &&
+            (!e.trainerName ||
+              p.playerName.trim().toLowerCase() === e.trainerName.trim().toLowerCase())
+        ) ?? normalizedParticipants.find(
+          (p) => p.uma?.characterName.trim().toLowerCase() === e.charaName.trim().toLowerCase()
+        );
+        const resolvedArt = resolveUmaImageUrls({
+          cardId: e.cardId ?? matched?.uma?.cardId ?? null,
+          dbRenderImg: e.portraitUrl ?? matched?.uma?.renderImg ?? null,
+          dbThumbImg: matched?.uma?.avatarImg ?? null,
+        });
+        const styleMeta = normalizeRunningStyle(e.runningStyle) ?? matched?.runningStyle;
+
         return {
           positionLabel: `FEATURED #${e.slot}`,
           rankNumber: slot,
           charaName: e.charaName,
           trainerName: e.trainerName,
-          teamName: e.teamName ?? null,
-          teamColor: e.teamColor || theme.primaryDeep,
-          outfitName: e.outfitName ?? null,
-          portraitUrl: e.portraitUrl ?? null,
-          runningStyle: e.runningStyle ?? null,
+          teamName: e.teamName ?? matched?.teamName ?? null,
+          teamColor: e.teamColor || matched?.teamColor || theme.primaryDeep,
+          outfitName: e.outfitName ?? matched?.uma?.outfitName ?? null,
+          artworkUrls: resolvedArt.standeeCandidates,
+          runningStyle: styleMeta?.label ?? e.runningStyle ?? null,
+          rankScore: matched?.uma?.rankScore ?? null,
           points: null,
           subtitle: pre.selectionMethod === "manual" ? "Featured Pick" : `Selected (${pre.selectionMethod})`,
         };
@@ -104,25 +126,37 @@ export function BigThreeOverlay({ data, mode }: BigThreeOverlayProps) {
       cards = topThree.map((p) => {
         const mp = participantsById.get(p.participantId);
         const rankNum = (Math.min(3, Math.max(1, p.rank)) as 1 | 2 | 3);
+        const charaName =
+          mp?.uma?.character.nameEn ||
+          mp?.uma?.character.nameJp ||
+          mp?.player.name ||
+          `Participant ${p.participantId.slice(0, 6)}`;
+        const matchedNorm = normalizedParticipants.find(
+          (np) =>
+            np.uma?.characterName.trim().toLowerCase() === charaName.trim().toLowerCase() ||
+            np.playerName.trim().toLowerCase() === (mp?.player.name || "").trim().toLowerCase()
+        );
+        const resolvedArt = resolveUmaImageUrls({
+          cardId: mp?.uma?.outfit?.outfitId ?? matchedNorm?.uma?.cardId ?? null,
+          charaId: mp?.uma?.character?.charaId ?? null,
+          dbRenderImg: mp?.uma?.outfit?.renderImg || mp?.uma?.character?.detailImg || null,
+          dbThumbImg: mp?.uma?.outfit?.thumbImg || mp?.uma?.character?.thumbImg || null,
+        });
         return {
           positionLabel: RANK_ACCENTS[rankNum].label,
           rankNumber: rankNum,
-          charaName:
-            mp?.uma?.character.nameEn ||
-            mp?.uma?.character.nameJp ||
-            mp?.player.name ||
-            `Participant ${p.participantId.slice(0, 6)}`,
+          charaName,
           trainerName: mp?.player.name || "Unknown Trainer",
-          teamName: mp?.team?.name ?? null,
-          teamColor: mp?.team?.color || RANK_ACCENTS[rankNum].color,
+          teamName: mp?.team?.name ?? matchedNorm?.teamName ?? null,
+          teamColor: mp?.team?.color || matchedNorm?.teamColor || RANK_ACCENTS[rankNum].color,
           outfitName: mp?.uma?.outfit?.outfitName || mp?.uma?.outfit?.titleEn || null,
-          portraitUrl:
-            mp?.uma?.outfit?.renderImg ||
-            mp?.uma?.character?.detailImg ||
-            mp?.uma?.outfit?.thumbImg ||
-            mp?.uma?.character?.thumbImg ||
+          artworkUrls: resolvedArt.standeeCandidates,
+          runningStyle:
+            mp?.uma?.runningStyle ||
+            mp?.uma?.outfit?.runningStyle ||
+            matchedNorm?.runningStyle?.label ||
             null,
-          runningStyle: mp?.uma?.runningStyle || mp?.uma?.outfit?.runningStyle || null,
+          rankScore: matchedNorm?.uma?.rankScore ?? null,
           points: p.points,
           subtitle: `Official Result v${official.version}`,
         };
@@ -260,18 +294,16 @@ export function BigThreeOverlay({ data, mode }: BigThreeOverlayProps) {
 
                   {/* Portrait Cutout */}
                   <div className="relative flex-1 flex items-end justify-center px-6 overflow-hidden">
-                    {card.portraitUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={card.portraitUrl}
-                        alt={card.charaName}
-                        className="max-h-full w-auto object-contain object-bottom drop-shadow-[0_18px_36px_rgba(0,0,0,0.65)]"
-                      />
-                    ) : (
-                      <div className="my-auto w-28 h-28 rounded-full flex items-center justify-center bg-white/[0.06] border border-white/15">
-                        <Sparkles className="w-12 h-12 text-white/40" />
-                      </div>
-                    )}
+                    <UmaArtwork
+                      urls={card.artworkUrls}
+                      alt={card.charaName}
+                      className="max-h-full w-auto object-contain object-bottom drop-shadow-[0_18px_36px_rgba(0,0,0,0.65)]"
+                      fallback={
+                        <div className="my-auto w-28 h-28 rounded-full flex items-center justify-center bg-white/[0.06] border border-white/15">
+                          <Sparkles className="w-12 h-12 text-white/40" />
+                        </div>
+                      }
+                    />
                   </div>
 
                   {/* Bottom Identity Plate */}
@@ -282,9 +314,14 @@ export function BigThreeOverlay({ data, mode }: BigThreeOverlayProps) {
                       borderTop: "1px solid rgba(255, 255, 255, 0.08)",
                     }}
                   >
-                    {card.outfitName && (
-                      <div className="text-[11px] font-bold uppercase tracking-widest text-amber-300/80 truncate">
-                        {card.outfitName}
+                    {(card.outfitName || card.rankScore != null) && (
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-widest text-amber-300/85">
+                        <span className="truncate">{card.outfitName || card.subtitle}</span>
+                        {card.rankScore != null && (
+                          <span className="font-mono shrink-0">
+                            ★ {card.rankScore.toLocaleString()}
+                          </span>
+                        )}
                       </div>
                     )}
                     <h3

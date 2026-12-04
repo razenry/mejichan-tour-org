@@ -9,7 +9,13 @@ import {
 } from "@/lib/overlayLayout";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
 import { resolveOverlayAnimation } from "@/lib/animations";
-import { Trophy, Flame } from "lucide-react";
+import {
+  decodeRoomGroundCondition,
+  decodeRoomWeather,
+  resolveUmaImageUrls,
+} from "@/lib/umaImages";
+import { UmaArtwork } from "@/components/overlay/UmaArtwork";
+import { Trophy, Flame, Radio } from "lucide-react";
 
 interface LiveOverlayProps {
   data: OverlayData;
@@ -18,8 +24,10 @@ interface LiveOverlayProps {
 export function LiveOverlay({ data }: LiveOverlayProps) {
   const match = data.currentMatch;
   const tournament = data.tournament;
+  const confirmedRoom = data.confirmedRoom ?? null;
+  const { participants } = extractMatchParticipants(data);
 
-  if (!match) {
+  if (!match && participants.length === 0 && !confirmedRoom) {
     return null; // transparent in OBS
   }
 
@@ -36,8 +44,11 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
   const showTrack = data.showTrackInfo ?? true;
   const showRoster = data.showRosterPanel ?? true;
   const effectiveMode = resolveEffectiveDisplayMode(data);
-  const { participants } = extractMatchParticipants(data);
   const align = getAlignmentClasses(data.overlayAlign || "bottom-left");
+  const liveWeather = decodeRoomWeather(confirmedRoom?.weather);
+  const liveGround = decodeRoomGroundCondition(confirmedRoom?.groundCondition);
+  const trackConditionLabel = liveGround || match?.trackCondition || null;
+  const trackWeatherLabel = liveWeather || match?.weather || null;
 
   // Race Roster Stability Exception: anim.idleEnabled is ALWAYS false for Live Race
   const anim = resolveOverlayAnimation(data, "live");
@@ -106,8 +117,22 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
                       color: theme.textMuted,
                     }}
                   >
-                    {match.group.name}
+                    {match?.group.name || confirmedRoom?.roomName || "LIVE ROOM"}
                   </span>
+                  {confirmedRoom && (
+                    <span
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono font-bold"
+                      style={{
+                        fontSize: "9px",
+                        backgroundColor: "rgba(56, 189, 248, 0.14)",
+                        color: "#7DD3FC",
+                        border: "1px solid rgba(56, 189, 248, 0.3)",
+                      }}
+                    >
+                      <Radio className="w-2.5 h-2.5" />
+                      #{confirmedRoom.roomId}
+                    </span>
+                  )}
                 </div>
                 <h2
                   className="font-black font-display tracking-tight leading-tight"
@@ -124,7 +149,7 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
             <div />
           )}
 
-          {showTrack ? (
+          {showTrack && (match || confirmedRoom) ? (
             <div
               className="inline-flex items-center gap-2.5 rounded-xl backdrop-blur-md"
               style={{
@@ -142,7 +167,9 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
                   className="uppercase font-bold leading-none"
                   style={{ fontSize: "9px", color: theme.textMuted }}
                 >
-                  {match.trackName} · {match.trackCondition}
+                  {[match?.trackName, trackWeatherLabel, trackConditionLabel]
+                    .filter(Boolean)
+                    .join(" · ") || confirmedRoom?.roomName || "MEJICHAN LIVE"}
                 </span>
                 <div className="flex items-center gap-1 mt-0.5">
                   <Flame className="w-3.5 h-3.5" style={{ color: theme.primaryDeep }} />
@@ -153,20 +180,26 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
                       color: theme.text,
                     }}
                   >
-                    {match.raceType} · {match.distance}m
+                    {match
+                      ? `${match.raceType} · ${data.liveRace?.courseDistance || match.distance}m`
+                      : data.liveRace?.courseDistance
+                      ? `${data.liveRace.courseDistance}m`
+                      : `${participants.length} Runners`}
                   </span>
                 </div>
               </div>
-              <div
-                className="px-2 py-1 rounded-md font-extrabold font-display leading-none"
-                style={{
-                  fontSize: is720p ? "10px" : "11px",
-                  backgroundColor: theme.primaryDeep,
-                  color: theme.primaryForeground,
-                }}
-              >
-                M{match.matchNumber < 10 ? `0${match.matchNumber}` : match.matchNumber}
-              </div>
+              {match && (
+                <div
+                  className="px-2 py-1 rounded-md font-extrabold font-display leading-none"
+                  style={{
+                    fontSize: is720p ? "10px" : "11px",
+                    backgroundColor: theme.primaryDeep,
+                    color: theme.primaryForeground,
+                  }}
+                >
+                  M{match.matchNumber < 10 ? `0${match.matchNumber}` : match.matchNumber}
+                </div>
+              )}
             </div>
           ) : (
             <div />
@@ -215,10 +248,20 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
           <div className="flex items-center gap-3 overflow-hidden">
             {data.liveRace.standings.slice(0, 6).map((s) => {
               const runner = data.liveRace?.runners.find((r) => r.gate === s.gate);
+              const matchedParticipant = participants.find(
+                (p) =>
+                  p.gateNumber === s.gate ||
+                  (runner?.charaName &&
+                    p.uma?.characterName.toLowerCase() === runner.charaName.toLowerCase())
+              );
+              const thumbUrls = matchedParticipant?.uma?.portraitCandidates?.length
+                ? matchedParticipant.uma.portraitCandidates
+                : resolveUmaImageUrls({ charaId: runner?.charaId ?? null }).portraitCandidates;
+
               return (
                 <div
                   key={s.gate}
-                  className="px-2.5 py-1 rounded-lg flex items-center gap-1.5 text-xs font-bold shrink-0"
+                  className="px-2.5 py-1 rounded-lg flex items-center gap-2 text-xs font-bold shrink-0"
                   style={{
                     backgroundColor:
                       s.rank === 1 ? "rgba(250, 204, 21, 0.18)" : "rgba(255, 255, 255, 0.06)",
@@ -229,6 +272,15 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
                   }}
                 >
                   <span className="font-mono font-black text-amber-300">#{s.rank}</span>
+                  {thumbUrls.length > 0 && (
+                    <div className="w-6 h-6 rounded-full overflow-hidden border border-white/15 bg-black/40 shrink-0">
+                      <UmaArtwork
+                        urls={thumbUrls}
+                        alt={runner?.charaName ?? `Gate ${s.gate}`}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
+                  )}
                   <span className="text-white truncate max-w-[120px]">
                     {runner?.charaName ?? `Gate ${s.gate}`}
                   </span>

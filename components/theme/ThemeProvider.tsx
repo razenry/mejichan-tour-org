@@ -17,7 +17,7 @@ import {
   type ThemeTokens,
 } from "@/lib/themes";
 
-const STORAGE_KEY = "uma-admin-theme-v1";
+const STORAGE_KEY = "uma-admin-theme-v2";
 
 interface SavedThemeState {
   presetId: ThemePresetId;
@@ -49,11 +49,11 @@ function applyCssVars(tokens: ThemeTokens) {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [savedPresetId, setSavedPresetId] = useState<ThemePresetId>("fresh-green");
+  const [savedPresetId, setSavedPresetId] = useState<ThemePresetId>("broadcast-dark");
   const [savedCustomColors, setSavedCustomColors] =
     useState<CustomThemeColors>(DEFAULT_CUSTOM_COLORS);
 
-  const [presetId, setPresetId] = useState<ThemePresetId>("fresh-green");
+  const [presetId, setPresetId] = useState<ThemePresetId>("broadcast-dark");
   const [customColors, setCustomColors] = useState<CustomThemeColors>(DEFAULT_CUSTOM_COLORS);
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<SavedThemeState>;
-        const loadedPreset = parsed.presetId || "fresh-green";
+        const loadedPreset = parsed.presetId || "broadcast-dark";
         const loadedCustom: CustomThemeColors = {
           ...DEFAULT_CUSTOM_COLORS,
           ...(parsed.customColors || {}),
@@ -121,7 +121,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [savedPresetId, savedCustomColors]);
 
   const resetTheme = useCallback(() => {
-    saveTheme("fresh-green", DEFAULT_CUSTOM_COLORS);
+    saveTheme("broadcast-dark", DEFAULT_CUSTOM_COLORS);
   }, [saveTheme]);
 
   const value = useMemo(

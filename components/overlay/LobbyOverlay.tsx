@@ -7,7 +7,13 @@ import {
 } from "@/lib/overlayLayout";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
 import { resolveOverlayAnimation } from "@/lib/animations";
-import { Trophy, Sparkles, Radio, Lock, AlertCircle } from "lucide-react";
+import {
+  decodeRoomGroundCondition,
+  decodeRoomSeason,
+  decodeRoomWeather,
+} from "@/lib/umaImages";
+import { UmaArtwork } from "@/components/overlay/UmaArtwork";
+import { Trophy, Sparkles, Radio, Lock } from "lucide-react";
 
 interface LobbyOverlayProps {
   data: OverlayData;
@@ -72,9 +78,7 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
   const showTrack = data.showTrackInfo ?? true;
   const showRoster = data.showRosterPanel ?? true;
   const effectiveMode = resolveEffectiveDisplayMode(data);
-  const { participants, teams } = match
-    ? extractMatchParticipants(data)
-    : { participants: [], teams: [] };
+  const { participants, teams } = extractMatchParticipants(data);
   const anim = resolveOverlayAnimation(
     data,
     effectiveMode === "individual" ? "individual" : "lobby"
@@ -85,45 +89,16 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
     : confirmedRoom?.roomName || `Room #${confirmedRoom?.roomId}`;
 
   const visibleTeams = teams.filter((t) => t.participants.length > 0);
-  const useMejichanRoster = roomRacers.length > 0;
+  const useSlantedTeamPanels =
+    effectiveMode === "team" && visibleTeams.length >= 1 && visibleTeams.length <= 4;
 
-  // Build flat Uma entries from confirmed Mejichan room roster, enriched with tournament teams/portraits when matched
-  const manualByPlayerName = new Map(
-    participants.map((p) => [p.playerName.trim().toLowerCase(), p]),
-  );
-  const detectedCards = useMejichanRoster
-    ? roomRacers.flatMap((rp) => {
-        const matched = manualByPlayerName.get(rp.name.trim().toLowerCase()) ?? null;
-        if (rp.trainedCharas.length === 0) {
-          return [
-            {
-              key: `${rp.viewerId}-empty`,
-              playerName: rp.name,
-              viewerId: rp.viewerId,
-              charaName: matched?.uma?.characterName || "Uma Pending",
-              outfitName: matched?.uma?.outfitName || null,
-              portraitUrl: matched?.uma?.avatarImg || null,
-              teamName: matched?.teamName || null,
-              teamColor: matched?.teamColor || theme.primaryDeep,
-              rankScore: null as number | null,
-              mapped: Boolean(matched),
-            },
-          ];
-        }
-        return rp.trainedCharas.map((tc, i) => ({
-          key: `${rp.viewerId}-${tc.trainedCharaId ?? tc.cardId ?? i}`,
-          playerName: rp.name,
-          viewerId: rp.viewerId,
-          charaName: tc.name || matched?.uma?.characterName || (tc.cardId ? `Card #${tc.cardId}` : "Unknown Uma"),
-          outfitName: matched?.uma?.outfitName || (tc.cardId ? `Card ${tc.cardId}` : null),
-          portraitUrl: matched?.uma?.avatarImg || null,
-          teamName: matched?.teamName || null,
-          teamColor: matched?.teamColor || theme.primaryDeep,
-          rankScore: tc.rankScore ?? null,
-          mapped: Boolean(matched),
-        }));
-      })
-    : [];
+  const liveWeather = decodeRoomWeather(confirmedRoom?.weather);
+  const liveGround = decodeRoomGroundCondition(confirmedRoom?.groundCondition);
+  const liveSeason = decodeRoomSeason(confirmedRoom?.season);
+  const displayWeather = liveWeather || match?.weather || null;
+  const displayGround = liveGround || match?.trackCondition || null;
+  const displaySurface = match?.surface || (liveSeason ? liveSeason : "TURF");
+  const roomParticipantTotal = confirmedRoom?.currentEntryNum ?? participants.length;
 
   return (
     <div
@@ -136,7 +111,7 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
         color: "#FFFFFF",
       }}
     >
-      {/* TOP ESPORTS HEADER BAR (Matches Reference 1) */}
+      {/* TOP ESPORTS HEADER BAR */}
       {(showHeader || showTrack) && (
         <header
           className={`shrink-0 flex items-center justify-between gap-6 ${
@@ -148,7 +123,7 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
           }}
         >
           {showHeader ? (
-            <div className="flex items-baseline gap-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 flex-wrap">
               <h1
                 className={`${
                   is720p ? "text-2xl" : "text-4xl"
@@ -163,7 +138,7 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
               )}
               {confirmedRoom && (
                 <span
-                  className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5"
+                  className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider inline-flex items-center gap-1.5"
                   style={{
                     backgroundColor: confirmedRoom.rosterLocked
                       ? "rgba(250, 204, 21, 0.16)"
@@ -179,10 +154,11 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                   ) : (
                     <Radio className="w-3 h-3" />
                   )}
+                  {confirmedRoom.roomName ? `${confirmedRoom.roomName} · ` : ""}
                   ROOM #{confirmedRoom.roomId}
                   {confirmedRoom.entryNum
-                    ? ` · ${confirmedRoom.currentEntryNum ?? roomRacers.length}/${confirmedRoom.entryNum}`
-                    : ` · ${roomRacers.length} PLAYERS`}
+                    ? ` · ${roomParticipantTotal}/${confirmedRoom.entryNum}`
+                    : ` · ${participants.length} UMAS`}
                   {confirmedRoom.rosterLocked ? " · LOCKED" : ""}
                 </span>
               )}
@@ -191,40 +167,47 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
             <div />
           )}
 
-          {showTrack && match && (
+          {showTrack && (match || displayWeather || displayGround) && (
             <div className="flex items-center gap-4 shrink-0">
-              {/* Warm Cream/Gold Race Type Pill */}
-              <span
-                className={`${
-                  is720p ? "px-3.5 py-1 text-xs" : "px-5 py-1.5 text-sm"
-                } rounded-full font-black font-display uppercase tracking-wider`}
-                style={{
-                  backgroundColor: "#FDE68A",
-                  color: "#1C1917",
-                  boxShadow: "0 2px 12px rgba(253, 230, 138, 0.28)",
-                }}
-              >
-                {match.raceType}
-              </span>
-
-              {/* Track Name + Gold Distance + Conditions */}
-              <div className="text-right leading-tight">
-                <div
+              {match && (
+                <span
                   className={`${
-                    is720p ? "text-base" : "text-xl"
-                  } font-black font-display uppercase tracking-wide flex items-center justify-end gap-1.5`}
+                    is720p ? "px-3.5 py-1 text-xs" : "px-5 py-1.5 text-sm"
+                  } rounded-full font-black font-display uppercase tracking-wider`}
+                  style={{
+                    backgroundColor: "#FDE68A",
+                    color: "#1C1917",
+                    boxShadow: "0 2px 12px rgba(253, 230, 138, 0.28)",
+                  }}
                 >
-                  <span className="text-white">{match.trackName}</span>
-                  <span style={{ color: "#FACC15" }}>{match.distance}M</span>
-                </div>
+                  {match.raceType}
+                </span>
+              )}
+
+              <div className="text-right leading-tight">
+                {match && (
+                  <div
+                    className={`${
+                      is720p ? "text-base" : "text-xl"
+                    } font-black font-display uppercase tracking-wide flex items-center justify-end gap-1.5`}
+                  >
+                    <span className="text-white">{match.trackName}</span>
+                    <span style={{ color: "#FACC15" }}>{match.distance}M</span>
+                  </div>
+                )}
                 <div
                   className={`${
                     is720p ? "text-[10px]" : "text-xs"
                   } font-bold uppercase tracking-widest text-white/65`}
                 >
-                  {(match.surface || "TURF").toUpperCase()} ·{" "}
-                  {match.weather.toUpperCase()} ·{" "}
-                  {match.trackCondition.toUpperCase()}
+                  {[
+                    displaySurface?.toUpperCase(),
+                    liveSeason && match?.surface ? liveSeason.toUpperCase() : null,
+                    displayWeather?.toUpperCase(),
+                    displayGround?.toUpperCase(),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </div>
               </div>
             </div>
@@ -233,96 +216,8 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
       )}
 
       {/* MAIN BODY */}
-      {showRoster && useMejichanRoster && detectedCards.length > 0 ? (
-        /* MEJICHAN AUTOMATIC ROOM ROSTER — dynamic balanced layout for 1..18 participants */
-        <div
-          className={`flex-1 min-h-0 flex flex-col justify-center ${
-            is720p ? "p-5" : "p-8"
-          }`}
-        >
-          <div
-            className="grid gap-4 w-full max-w-[1720px] mx-auto"
-            style={{
-              gridTemplateColumns: `repeat(${chooseBalancedColumns(detectedCards.length)}, minmax(0, 1fr))`,
-            }}
-          >
-            {detectedCards.map((card, idx) => (
-              <div
-                key={card.key}
-                className="uma-stagger-in relative rounded-2xl overflow-hidden flex flex-col items-center p-4"
-                style={
-                  {
-                    background: `linear-gradient(180deg, ${hexToRgba(
-                      card.teamColor,
-                      0.3,
-                    )} 0%, rgba(16, 14, 24, 0.96) 100%)`,
-                    border: "1px solid rgba(255,255,255,0.1)",
-                    "--uma-delay": `${idx * 35}ms`,
-                  } as React.CSSProperties
-                }
-              >
-                <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider mb-1">
-                  <span className="px-2 py-0.5 rounded bg-black/40 text-amber-300 font-mono">
-                    #{idx + 1}
-                  </span>
-                  {card.teamName ? (
-                    <span
-                      className="px-2 py-0.5 rounded-full text-white truncate max-w-[140px]"
-                      style={{ backgroundColor: hexToRgba(card.teamColor, 0.35) }}
-                    >
-                      {card.teamName}
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 inline-flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" />
-                      UNMAPPED
-                    </span>
-                  )}
-                </div>
-
-                <div
-                  className={`relative flex items-center justify-center ${
-                    detectedCards.length <= 6 ? "w-32 h-32" : detectedCards.length <= 12 ? "w-24 h-24" : "w-20 h-20"
-                  }`}
-                >
-                  {card.portraitUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={card.portraitUrl}
-                      alt={card.charaName}
-                      className="w-full h-full object-contain drop-shadow-lg"
-                    />
-                  ) : (
-                    <div className="w-16 h-16 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center">
-                      <Sparkles className="w-7 h-7 text-white/45" />
-                    </div>
-                  )}
-                </div>
-
-                <div
-                  className="-mt-2 px-3.5 py-1 rounded-full text-xs font-extrabold text-white truncate max-w-full"
-                  style={{
-                    backgroundColor: "rgba(10, 9, 15, 0.92)",
-                    border: "1px solid rgba(255,255,255,0.14)",
-                  }}
-                >
-                  {card.playerName}
-                </div>
-                <span className="mt-1.5 text-sm font-black font-display text-white truncate max-w-full">
-                  {card.charaName}
-                </span>
-                <div className="mt-0.5 flex items-center gap-2 text-[10px] font-bold text-white/55">
-                  {card.outfitName && <span className="truncate max-w-[130px]">{card.outfitName}</span>}
-                  {card.rankScore && (
-                    <span className="font-mono text-amber-300/85">★ {card.rankScore}</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : showRoster && effectiveMode === "team" && visibleTeams.length > 0 ? (
-        /* SLANTED FULL-BLEED VS TEAM PANELS (Reference 1) */
+      {showRoster && useSlantedTeamPanels ? (
+        /* SLANTED FULL-BLEED VS TEAM PANELS (Supports both Mejichan 2-4 Trainer Rooms & Manual Teams) */
         <div className="relative flex-1 min-h-0 flex w-full overflow-hidden">
           {visibleTeams.map((team, tIdx) => {
             const teamColor = team.teamColor || theme.primaryDeep;
@@ -333,7 +228,6 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
             const isLast = tIdx === visibleTeams.length - 1;
             const slantPct = visibleTeams.length <= 3 ? "4%" : "2.5%";
 
-            // Slanted divider geometry matching Reference 1
             const clipPath =
               visibleTeams.length === 1
                 ? "none"
@@ -347,15 +241,15 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
             const avatarSize =
               memberCount <= 2
                 ? is720p
-                  ? 165
-                  : 230
+                  ? 175
+                  : 245
                 : memberCount === 3
                 ? is720p
-                  ? 135
-                  : 195
+                  ? 145
+                  : 210
                 : is720p
-                ? 105
-                : 145;
+                ? 110
+                : 155;
 
             return (
               <div
@@ -370,7 +264,7 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                   )} 0%, ${hexToRgba(teamColor, 0.24)} 52%, rgba(10, 9, 15, 0.96) 100%)`,
                 }}
               >
-                {/* Watermark Team Logo Background (subtle esports depth) */}
+                {/* Watermark Team Logo Background */}
                 {data.showTeamLogo !== false && team.teamLogoUrl && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -392,7 +286,7 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                   }}
                 />
 
-                {/* Vertical Rotated Team Label on Bottom-Left (Reference 1 signature detail) */}
+                {/* Vertical Rotated Team/Trainer Label on Bottom-Left */}
                 <div
                   className={`absolute ${
                     is720p ? "left-4 bottom-4" : "left-6 bottom-6"
@@ -418,15 +312,26 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                   </span>
                 </div>
 
-                {/* Stacked Character Cutouts + Dark Name Pills */}
+                {/* Stacked Character Standee Cutouts + Sleek Dark Name Pills */}
                 <div
                   className={`relative z-10 flex flex-col items-center justify-center ${
-                    memberCount <= 3 ? "gap-2" : "gap-1.5"
-                  } w-full h-full py-4 pl-10 pr-4`}
+                    memberCount <= 3 ? "gap-2.5" : "gap-1.5"
+                  } w-full h-full py-4 pl-12 pr-4`}
                 >
                   {team.participants.slice(0, 5).map((member, mIdx) => {
-                    const imgSrc = member.uma?.avatarImg || null;
+                    const artUrls = member.uma?.standeeCandidates?.length
+                      ? member.uma.standeeCandidates
+                      : [member.uma?.renderImg, member.uma?.avatarImg];
                     const styleBadge = member.runningStyle;
+                    const sameAsTeam =
+                      member.playerName.trim().toLowerCase() ===
+                      team.teamName.trim().toLowerCase();
+                    const pillPrimary = sameAsTeam
+                      ? member.uma?.characterName || member.playerName
+                      : member.playerName;
+                    const pillSecondary = sameAsTeam
+                      ? null
+                      : member.uma?.characterName || null;
 
                     return (
                       <div
@@ -445,39 +350,35 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                             height: `${avatarSize}px`,
                           }}
                         >
-                          {imgSrc ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={imgSrc}
-                              alt={member.uma?.characterName || member.playerName}
-                              className="w-full h-full object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,0.55)]"
-                            />
-                          ) : (
-                            <div
-                              className="w-20 h-20 rounded-full flex items-center justify-center"
-                              style={{
-                                backgroundColor: "rgba(255,255,255,0.1)",
-                                border: "1px solid rgba(255,255,255,0.2)",
-                              }}
-                            >
-                              <Sparkles className="w-8 h-8 text-white/60" />
-                            </div>
-                          )}
+                          <UmaArtwork
+                            urls={artUrls}
+                            alt={member.uma?.characterName || member.playerName}
+                            className="w-full h-full object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.62)]"
+                            fallback={
+                              <div
+                                className="w-20 h-20 rounded-full flex items-center justify-center"
+                                style={{
+                                  backgroundColor: "rgba(255,255,255,0.1)",
+                                  border: "1px solid rgba(255,255,255,0.2)",
+                                }}
+                              >
+                                <Sparkles className="w-8 h-8 text-white/60" />
+                              </div>
+                            }
+                          />
                         </div>
 
-                        {/* Sleek Dark Player Pill */}
+                        {/* Sleek Dark Uma / Player Pill */}
                         <div
                           className="-mt-4 relative z-10 px-4 py-1 rounded-full flex items-center gap-2 shadow-xl"
                           style={{
-                            backgroundColor: "rgba(12, 11, 18, 0.9)",
-                            border: "1px solid rgba(255,255,255,0.14)",
-                            maxWidth: "240px",
+                            backgroundColor: "rgba(12, 11, 18, 0.92)",
+                            border: "1px solid rgba(255,255,255,0.16)",
+                            maxWidth: "280px",
                           }}
                         >
                           {data.showGateNumbers && member.gateNumber && (
-                            <span
-                              className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded bg-white/15 text-amber-300"
-                            >
+                            <span className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded bg-white/15 text-amber-300">
                               #{member.gateNumber}
                             </span>
                           )}
@@ -486,11 +387,11 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                               is720p ? "text-xs" : "text-sm"
                             } font-extrabold text-white truncate`}
                           >
-                            {member.playerName}
+                            {pillPrimary}
                           </span>
                           {data.showRunningStyle && styleBadge && (
                             <span
-                              className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded"
+                              className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded shrink-0"
                               style={{
                                 backgroundColor: styleBadge.bg,
                                 color: styleBadge.text,
@@ -499,7 +400,17 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                               {styleBadge.label}
                             </span>
                           )}
+                          {member.uma?.rankScore != null && (
+                            <span className="text-[10px] font-mono font-black text-amber-300 shrink-0">
+                              ★ {member.uma.rankScore.toLocaleString()}
+                            </span>
+                          )}
                         </div>
+                        {pillSecondary && (
+                          <span className="mt-0.5 text-[11px] font-bold text-white/75 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] truncate max-w-[240px]">
+                            {pillSecondary}
+                          </span>
+                        )}
                       </div>
                     );
                   })}
@@ -540,23 +451,22 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
             })}
         </div>
       ) : showRoster && participants.length > 0 ? (
-        /* INDIVIDUAL MODE ESPORTS GRID (same cohesive dark broadcast language) */
+        /* INDIVIDUAL OR LARGE-FIELD ESPORTS GRID (same cohesive dark broadcast language) */
         <div
           className={`flex-1 min-h-0 flex items-center justify-center ${
             is720p ? "p-5" : "p-8"
           }`}
         >
           <div
-            className="grid gap-4 w-full max-w-[1680px]"
+            className="grid gap-4 w-full max-w-[1720px]"
             style={{
-              gridTemplateColumns: `repeat(${Math.min(
-                participants.length <= 4 ? participants.length : participants.length <= 8 ? 4 : 6,
-                participants.length
-              )}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${chooseBalancedColumns(participants.length)}, minmax(0, 1fr))`,
             }}
           >
             {participants.map((p, idx) => {
-              const imgSrc = p.uma?.avatarImg || null;
+              const artUrls = p.uma?.standeeCandidates?.length
+                ? p.uma.standeeCandidates
+                : [p.uma?.renderImg, p.uma?.avatarImg];
               const styleBadge = p.runningStyle;
               return (
                 <div
@@ -566,50 +476,77 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                     {
                       background: `linear-gradient(180deg, ${hexToRgba(
                         p.teamColor || theme.primaryDeep,
-                        0.28
-                      )} 0%, rgba(16, 14, 24, 0.95) 100%)`,
+                        0.3
+                      )} 0%, rgba(16, 14, 24, 0.96) 100%)`,
                       border: "1px solid rgba(255,255,255,0.1)",
-                      "--uma-delay": `${idx * 45}ms`,
+                      "--uma-delay": `${idx * 40}ms`,
                     } as React.CSSProperties
                   }
                 >
-                  <div className="relative w-28 h-28 flex items-center justify-center">
-                    {imgSrc ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={imgSrc}
-                        alt={p.uma?.characterName || p.playerName}
-                        className="w-full h-full object-contain drop-shadow-lg"
-                      />
-                    ) : (
-                      <Sparkles className="w-8 h-8 text-white/40" />
-                    )}
+                  <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider mb-1">
+                    <span className="px-2 py-0.5 rounded bg-black/45 text-amber-300 font-mono">
+                      {p.gateNumber ? `G${p.gateNumber}` : `#${idx + 1}`}
+                    </span>
+                    <span
+                      className="px-2 py-0.5 rounded-full text-white truncate max-w-[140px]"
+                      style={{ backgroundColor: hexToRgba(p.teamColor || theme.primaryDeep, 0.35) }}
+                    >
+                      {p.teamName}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`relative flex items-center justify-center ${
+                      participants.length <= 6
+                        ? "w-36 h-36"
+                        : participants.length <= 12
+                        ? "w-28 h-28"
+                        : "w-24 h-24"
+                    }`}
+                  >
+                    <UmaArtwork
+                      urls={artUrls}
+                      alt={p.uma?.characterName || p.playerName}
+                      className="w-full h-full object-contain drop-shadow-lg"
+                      fallback={
+                        <div className="w-16 h-16 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center">
+                          <Sparkles className="w-7 h-7 text-white/45" />
+                        </div>
+                      }
+                    />
                   </div>
                   <div
-                    className="-mt-2 px-3 py-1 rounded-full text-xs font-extrabold text-white truncate max-w-full"
+                    className="-mt-2 px-3.5 py-1 rounded-full text-xs font-extrabold text-white truncate max-w-full"
                     style={{
-                      backgroundColor: "rgba(10, 9, 15, 0.9)",
+                      backgroundColor: "rgba(10, 9, 15, 0.92)",
                       border: "1px solid rgba(255,255,255,0.14)",
                     }}
                   >
                     {p.playerName}
                   </div>
                   {p.uma?.characterName && (
-                    <span className="mt-1.5 text-[11px] font-bold text-white/75 truncate max-w-full">
+                    <span className="mt-1.5 text-sm font-black font-display text-white truncate max-w-full">
                       {p.uma.characterName}
                     </span>
                   )}
-                  {data.showRunningStyle && styleBadge && (
-                    <span
-                      className="mt-1 px-2 py-0.5 rounded text-[9px] font-black uppercase"
-                      style={{
-                        backgroundColor: styleBadge.bg,
-                        color: styleBadge.text,
-                      }}
-                    >
-                      {styleBadge.label}
-                    </span>
-                  )}
+                  <div className="mt-1 flex items-center gap-1.5 flex-wrap justify-center">
+                    {data.showRunningStyle && styleBadge && (
+                      <span
+                        className="px-2 py-0.5 rounded text-[9px] font-black uppercase"
+                        style={{
+                          backgroundColor: styleBadge.bg,
+                          color: styleBadge.text,
+                        }}
+                      >
+                        {styleBadge.label}
+                      </span>
+                    )}
+                    {p.uma?.rankScore != null && (
+                      <span className="text-[10px] font-mono font-bold text-amber-300/90">
+                        ★ {p.uma.rankScore.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
                 </div>
               );
             })}

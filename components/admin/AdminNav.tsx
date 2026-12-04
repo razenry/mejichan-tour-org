@@ -73,13 +73,13 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
 
   return (
     <>
-      <header className="border-b border-[#2d0f1d] bg-[#12050b]/95 backdrop-blur sticky top-0 z-40">
+      <header className="border-b border-[#2A253D] bg-[#09080D]/95 backdrop-blur sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           {/* Left: Brand & Navigation */}
           <div className="flex items-center gap-6">
             <Link href="/admin/dashboard" className="flex items-center gap-2.5 group">
-              <div className="w-9 h-9 rounded bg-gradient-to-br from-amber-400 via-amber-600 to-rose-700 p-0.5 flex items-center justify-center shadow-lg shadow-amber-950/40">
-                <div className="w-full h-full bg-[#16070f] rounded flex items-center justify-center">
+              <div className="w-9 h-9 rounded bg-gradient-to-br from-amber-300 via-amber-500 to-yellow-600 p-0.5 flex items-center justify-center shadow-lg shadow-amber-950/40">
+                <div className="w-full h-full bg-[#12101A] rounded flex items-center justify-center">
                   <Sparkles className="w-5 h-5 text-amber-400 group-hover:rotate-12 transition-transform" />
                 </div>
               </div>
@@ -88,7 +88,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                   <span className="font-extrabold tracking-wider text-base text-white font-display">
                     UMA CONTROL
                   </span>
-                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30">
                     BROADCAST
                   </span>
                 </div>
@@ -99,7 +99,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
             </Link>
 
             {/* Navigation Links */}
-            <nav className="hidden md:flex items-center gap-1 ml-4 pl-4 border-l border-[#2e101f]">
+            <nav className="hidden md:flex items-center gap-1 ml-4 pl-4 border-l border-[#2A253D]">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -134,7 +134,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
             )}
 
             {/* Realtime Live Pulse */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#1f0b15] border border-[#3b1424] text-xs">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#12101A] border border-[#2A253D] text-xs">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
@@ -166,9 +166,9 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
       {/* Accessible OBS Overlay Hub Modal */}
       {overlayHubOpen && tournamentId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-150">
-          <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-xl bg-[#14080e] border-2 border-[#3b1424] shadow-2xl overflow-hidden">
+          <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-xl bg-[#09080D] border-2 border-[#2A253D] shadow-2xl overflow-hidden">
             {/* Header */}
-            <div className="px-6 py-4 border-b border-[#3b1424] bg-[#1a0b13] flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-[#2A253D] bg-[#12101A] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded bg-amber-500/20 flex items-center justify-center border border-amber-500/40">
                   <Radio className="w-4 h-4 text-amber-400" />
@@ -194,7 +194,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
               {/* Category 1: Modular Overlay Parts */}
               <div className="space-y-3">
-                <div className="flex items-center gap-2 pb-1 border-b border-[#2e0f1e]">
+                <div className="flex items-center gap-2 pb-1 border-b border-[#2A253D]">
                   <Layers className="w-4 h-4 text-amber-400" />
                   <h4 className="text-xs font-black text-amber-300 uppercase tracking-wider font-display">
                     Modular Overlay Parts (Separate OBS Sources)
@@ -233,10 +233,10 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                     return (
                       <div
                         key={item.key}
-                        className="p-3.5 rounded-lg bg-[#1a0b13] border border-[#3b1424] flex items-center justify-between gap-4 hover:border-amber-500/40 transition-colors"
+                        className="p-3.5 rounded-lg bg-[#12101A] border border-[#2A253D] flex items-center justify-between gap-4 hover:border-amber-400/40 transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-8 h-8 rounded bg-[#10040a] border border-[#3b1424] flex items-center justify-center flex-shrink-0 text-amber-400">
+                          <div className="w-8 h-8 rounded bg-[#191624] border border-[#2A253D] flex items-center justify-center flex-shrink-0 text-amber-400">
                             <Icon className="w-4 h-4" />
                           </div>
                           <div>
@@ -257,7 +257,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <button
                             onClick={() => copyToClipboard(item.key, item.path)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#10040a] hover:bg-amber-500/20 text-zinc-200 hover:text-amber-300 border border-[#3b1424] text-xs font-bold transition-colors cursor-pointer"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#191624] hover:bg-amber-400/20 text-zinc-200 hover:text-amber-300 border border-[#2A253D] text-xs font-bold transition-colors cursor-pointer"
                           >
                             {isCopied ? (
                               <>
@@ -276,7 +276,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                             href={item.path}
                             target="_blank"
                             rel="noreferrer"
-                            className="p-1.5 rounded bg-[#10040a] hover:bg-white/10 text-zinc-400 hover:text-white border border-[#3b1424]"
+                            className="p-1.5 rounded bg-[#191624] hover:bg-white/10 text-zinc-400 hover:text-white border border-[#2A253D]"
                             title="Open in new tab"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -290,7 +290,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
 
               {/* Category 2: Full Screen Overlays */}
               <div className="space-y-3">
-                <div className="flex items-center gap-2 pb-1 border-b border-[#2e0f1e]">
+                <div className="flex items-center gap-2 pb-1 border-b border-[#2A253D]">
                   <Radio className="w-4 h-4 text-amber-400" />
                   <h4 className="text-xs font-black text-amber-300 uppercase tracking-wider font-display">
                     Full-Screen 1920×1080 Overlays
@@ -302,16 +302,30 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                     {
                       key: "auto",
                       title: "🌟 Auto-Switch Dynamic (Recommended)",
-                      desc: "Switches automatically between Lobby, Race, Results, and Profile when operator clicks",
+                      desc: "Switches automatically between Idle, Lobby, Spotlight, Race, and Results",
                       path: `/overlay/${tournamentId}`,
                       badge: "1 Source For All Modes",
                     },
                     {
+                      key: "idle",
+                      title: "Idle / Intermission Mode",
+                      desc: "Tournament branding, upcoming match, announcement & standings",
+                      path: `/overlay/${tournamentId}/idle`,
+                      badge: "Default Standby",
+                    },
+                    {
                       key: "lobby",
                       title: "Lobby Mode",
-                      desc: "Pre-race broadcast presentation with conditions and 3-team lineups",
+                      desc: "Pre-race broadcast presentation with conditions and Mejichan/team lineups",
                       path: `/overlay/${tournamentId}/lobby`,
                       badge: "Fixed Mode",
+                    },
+                    {
+                      key: "big-three",
+                      title: "Spotlight Big Three",
+                      desc: "Pre-Race featured Big Three & Post-Race Top 3 podium showcase",
+                      path: `/overlay/${tournamentId}/big-three`,
+                      badge: "Big Three",
                     },
                     {
                       key: "live",
@@ -330,7 +344,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                     {
                       key: "profile",
                       title: "Uma Profile Spotlight",
-                      desc: "Spotlight view for single Uma Musume character with verified API data",
+                      desc: "Spotlight view for single Uma Musume character with verified data",
                       path: `/overlay/${tournamentId}/profile`,
                       badge: "Spotlight",
                     },
@@ -353,14 +367,14 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                     return (
                       <div
                         key={item.key}
-                        className="p-3.5 rounded-lg bg-[#1a0b13] border border-[#3b1424] flex items-center justify-between gap-4 hover:border-amber-500/40 transition-colors"
+                        className="p-3.5 rounded-lg bg-[#12101A] border border-[#2A253D] flex items-center justify-between gap-4 hover:border-amber-400/40 transition-colors"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <h5 className="text-xs font-bold text-white font-display">
                               {item.title}
                             </h5>
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-bold">
+                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-400/10 text-amber-300 border border-amber-400/20 font-bold">
                               {item.badge}
                             </span>
                           </div>
@@ -372,7 +386,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <button
                             onClick={() => copyToClipboard(item.key, item.path)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#10040a] hover:bg-amber-500/20 text-zinc-200 hover:text-amber-300 border border-[#3b1424] text-xs font-bold transition-colors cursor-pointer"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#191624] hover:bg-amber-400/20 text-zinc-200 hover:text-amber-300 border border-[#2A253D] text-xs font-bold transition-colors cursor-pointer"
                           >
                             {isCopied ? (
                               <>
@@ -391,7 +405,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
                             href={item.path}
                             target="_blank"
                             rel="noreferrer"
-                            className="p-1.5 rounded bg-[#10040a] hover:bg-white/10 text-zinc-400 hover:text-white border border-[#3b1424]"
+                            className="p-1.5 rounded bg-[#191624] hover:bg-white/10 text-zinc-400 hover:text-white border border-[#2A253D]"
                             title="Open in new tab"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -405,7 +419,7 @@ export function AdminNav({ tournamentId, tournamentName, liveMode }: AdminNavPro
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-3 border-t border-[#3b1424] bg-[#12060c] flex items-center justify-between text-xs text-zinc-400">
+            <div className="px-6 py-3 border-t border-[#2A253D] bg-[#12101A] flex items-center justify-between text-xs text-zinc-400">
               <span>Set Width: 1920, Height: 1080 in OBS Studio Browser Source properties.</span>
               <button
                 onClick={() => setOverlayHubOpen(false)}

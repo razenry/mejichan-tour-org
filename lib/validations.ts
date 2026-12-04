@@ -259,7 +259,7 @@ export const OverlaySettingsUpdateSchema = z.object({
   maxOverlayHeight: z.number().int().min(120).max(1920).optional().nullable(),
   opaqueBackground: z.boolean().optional(),
   overlayThemePreset: z
-    .enum(["fresh-green", "forest", "mint", "ocean", "sunset", "dark", "custom"])
+    .enum(["broadcast-dark", "fresh-green", "forest", "mint", "ocean", "sunset", "dark", "custom"])
     .optional(),
   overlayCustomTheme: CustomThemeSchema.optional().nullable(),
   // Spotlight & Global Animation settings

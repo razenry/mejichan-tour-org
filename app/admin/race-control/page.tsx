@@ -7,6 +7,10 @@ import { DashboardSkeleton, ErrorState } from "@/components/ui/Skeleton";
 import type { BigThreeSlot, OperatorWorkflowStatus, PresentationMode, PreRaceBigThreeState } from "@/lib/race-engine/presentation";
 import type { ScoringRules } from "@/lib/race-engine/results";
 import type { DetectedRoomState } from "@/lib/race-engine/state";
+import type { RoomParticipant } from "@/lib/telemetry/schema";
+import { normalizeRunningStyle } from "@/lib/overlayLayout";
+import { getTrainerFallbackColor, resolveUmaImageUrls } from "@/lib/umaImages";
+import { UmaArtwork } from "@/components/overlay/UmaArtwork";
 import {
   Activity,
   AlertTriangle,
@@ -81,6 +85,19 @@ interface RaceSnapshotDTO {
   idleShowStandings: boolean;
   scoringRules: ScoringRules;
   workflow: OperatorWorkflowStatus;
+  persistedConfirmedRoom?: {
+    roomId: string;
+    roomName: string | null;
+    entryNum: number | null;
+    currentEntryNum: number | null;
+    raceInstanceId: number | null;
+    isLocalSpectator: boolean;
+    associatedMatchId: string | null;
+    confirmedBy: string | null;
+    confirmedAtMs: number | null;
+    rosterLocked: boolean;
+    participants: RoomParticipant[];
+  } | null;
   state: {
     status: string;
     simulated: boolean;
@@ -371,60 +388,84 @@ export default function RaceControlPage() {
     activeMatch?.id,
   ]);
 
-  // Build candidate pool for Pre-Race Big Three (preferring confirmed Mejichan room roster!)
+  // Build candidate pool for Pre-Race Big Three (preferring live or persisted confirmed Mejichan room roster!)
   const bigThreeCandidates = useMemo<Omit<BigThreeSlot, "slot">[]>(() => {
-    const room = snapshot?.state.room;
+    const liveRoom = snapshot?.state.room;
+    const savedRoom = snapshot?.persistedConfirmedRoom ?? null;
+    const activeRoomParticipants = liveRoom
+      ? liveRoom.rosterLocked && liveRoom.lockedRoster
+        ? liveRoom.lockedRoster
+        : liveRoom.participants
+      : savedRoom?.participants ?? [];
+
     const matchParticipants = activeMatch?.participants ?? [];
     const byPlayerName = new Map(
       matchParticipants.map((p) => [p.player.name.trim().toLowerCase(), p]),
     );
 
-    if (room && room.participants.length > 0) {
-      const activeList =
-        room.rosterLocked && room.lockedRoster ? room.lockedRoster : room.participants;
-      const racers = activeList.filter((p) => !p.isSpectator);
+    if (activeRoomParticipants.length > 0) {
+      const racers = activeRoomParticipants.filter((p) => !p.isSpectator);
       if (racers.length > 0) {
-        return racers.flatMap((rp) => {
-          const mp = byPlayerName.get(rp.name.trim().toLowerCase()) ?? null;
+        return racers.flatMap<Omit<BigThreeSlot, "slot">>((rp, trainerIdx) => {
+          const cleanTrainerName = rp.name.trim() || `Trainer ${trainerIdx + 1}`;
+          const mp = byPlayerName.get(cleanTrainerName.toLowerCase()) ?? null;
+          const teamColor = mp?.team.color ?? getTrainerFallbackColor(trainerIdx);
+
           if (rp.trainedCharas.length === 0) {
+            const art = resolveUmaImageUrls({
+              cardId: rp.leaderCharaDressId ?? null,
+              charaId: rp.leaderCharaId ?? null,
+              dbRenderImg: mp?.uma?.outfit?.renderImg || mp?.uma?.character?.detailImg || null,
+              dbThumbImg: mp?.uma?.outfit?.thumbImg || mp?.uma?.character?.thumbImg || null,
+            });
             return [
               {
                 id: `room-${rp.viewerId}-0`,
                 charaName: mp?.uma?.character?.nameEn || "Uma Pending",
-                trainerName: rp.name,
-                teamName: mp?.team.name ?? null,
-                teamColor: mp?.team.color ?? null,
+                trainerName: cleanTrainerName,
+                teamName: mp?.team.name ?? cleanTrainerName,
+                teamColor,
                 outfitName: mp?.uma?.outfit?.outfitName ?? null,
-                portraitUrl:
-                  mp?.uma?.outfit?.renderImg ||
-                  mp?.uma?.character?.detailImg ||
-                  mp?.uma?.character?.thumbImg ||
-                  null,
+                portraitUrl: art.standeeUrl ?? art.portraitUrl ?? null,
                 runningStyle: mp?.uma?.runningStyle ?? null,
                 source: "room_roster" as const,
                 viewerId: rp.viewerId,
+                charaId: rp.leaderCharaId ?? null,
+                cardId: rp.leaderCharaDressId ?? null,
                 participantId: mp?.id ?? null,
               },
             ];
           }
-          return rp.trainedCharas.map((tc, idx) => ({
-            id: `room-${rp.viewerId}-${tc.trainedCharaId ?? tc.cardId ?? idx}`,
-            charaName: tc.name || mp?.uma?.character?.nameEn || `Card #${tc.cardId ?? idx + 1}`,
-            trainerName: rp.name,
-            teamName: mp?.team.name ?? null,
-            teamColor: mp?.team.color ?? null,
-            outfitName: mp?.uma?.outfit?.outfitName ?? (tc.cardId ? `Card ${tc.cardId}` : null),
-            portraitUrl:
-              mp?.uma?.outfit?.renderImg ||
-              mp?.uma?.character?.detailImg ||
-              mp?.uma?.character?.thumbImg ||
-              null,
-            runningStyle: mp?.uma?.runningStyle ?? null,
-            source: "room_roster" as const,
-            viewerId: rp.viewerId,
-            cardId: tc.cardId ?? null,
-            participantId: mp?.id ?? null,
-          }));
+          return rp.trainedCharas.map((tc, idx) => {
+            const art = resolveUmaImageUrls({
+              cardId: tc.cardId ?? null,
+              charaId: rp.leaderCharaId ?? null,
+              dbRenderImg: mp?.uma?.outfit?.renderImg || mp?.uma?.character?.detailImg || null,
+              dbThumbImg: mp?.uma?.outfit?.thumbImg || mp?.uma?.character?.thumbImg || null,
+            });
+            const styleLabel =
+              normalizeRunningStyle(tc.runningStyle)?.label ?? mp?.uma?.runningStyle ?? null;
+            return {
+              id: `room-${rp.viewerId}-${tc.trainedCharaId ?? tc.cardId ?? idx}`,
+              charaName:
+                tc.name?.trim() ||
+                mp?.uma?.character?.nameEn ||
+                `Card #${tc.cardId ?? idx + 1}`,
+              trainerName: cleanTrainerName,
+              teamName: mp?.team.name ?? cleanTrainerName,
+              teamColor,
+              outfitName:
+                mp?.uma?.outfit?.outfitName ??
+                (tc.rankScore != null ? `★ ${tc.rankScore.toLocaleString()}` : tc.cardId ? `Card ${tc.cardId}` : null),
+              portraitUrl: art.standeeUrl ?? art.portraitUrl ?? null,
+              runningStyle: styleLabel,
+              source: "room_roster" as const,
+              viewerId: rp.viewerId,
+              charaId: rp.leaderCharaId ?? null,
+              cardId: tc.cardId ?? null,
+              participantId: mp?.id ?? null,
+            };
+          });
         });
       }
     }
@@ -445,7 +486,7 @@ export default function RaceControlPage() {
       source: "match_roster" as const,
       participantId: mp.id,
     }));
-  }, [snapshot?.state.room, activeMatch]);
+  }, [snapshot?.state.room, snapshot?.persistedConfirmedRoom, activeMatch]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -583,6 +624,24 @@ export default function RaceControlPage() {
   }
 
   const room = snapshot?.state.room ?? null;
+  const savedRoom = snapshot?.persistedConfirmedRoom ?? null;
+  const displayRoom = room ?? (savedRoom
+    ? {
+        roomId: savedRoom.roomId,
+        roomName: savedRoom.roomName,
+        entryNum: savedRoom.entryNum,
+        currentEntryNum: savedRoom.currentEntryNum,
+        localJoinType: null,
+        isAllowWatching: null,
+        isLocalSpectator: savedRoom.isLocalSpectator,
+        associatedMatchId: savedRoom.associatedMatchId,
+        confirmationStatus: "CONFIRMED" as const,
+        rosterLocked: savedRoom.rosterLocked,
+        lockedRoster: null,
+        participants: savedRoom.participants,
+        isPersistedFallback: true,
+      }
+    : null);
   const raceStatus = snapshot?.state.status ?? "WAITING_FOR_GAME";
   const runnersList = Object.values(snapshot?.state.runners ?? {}).sort(
     (a, b) => a.identity.gate - b.identity.gate,
@@ -777,29 +836,34 @@ export default function RaceControlPage() {
               </div>
             </div>
 
-            {room && (
-              <div className="flex items-center gap-2">
+            {displayRoom && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {"isPersistedFallback" in displayRoom && displayRoom.isPersistedFallback && (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-black bg-indigo-500/20 text-indigo-300 border border-indigo-400/40">
+                    SAVED SNAPSHOT (ACTIVE ON OBS)
+                  </span>
+                )}
                 <span
                   className={`px-2.5 py-1 rounded-full text-xs font-black ${
-                    room.isLocalSpectator
+                    displayRoom.isLocalSpectator
                       ? "bg-sky-500/20 text-sky-300 border border-sky-400/40"
                       : "bg-amber-500/20 text-amber-300 border border-amber-400/40"
                   }`}
                 >
-                  {room.isLocalSpectator ? "SPECTATOR DETECTED" : "ROOM PARTICIPANT"}
+                  {displayRoom.isLocalSpectator ? "SPECTATOR DETECTED" : "ROOM PARTICIPANT"}
                 </span>
                 <span
                   className={`px-2.5 py-1 rounded-full text-xs font-black ${
-                    room.confirmationStatus === "CONFIRMED"
+                    displayRoom.confirmationStatus === "CONFIRMED"
                       ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40"
-                      : room.confirmationStatus === "CANCELLED"
+                      : displayRoom.confirmationStatus === "CANCELLED"
                       ? "bg-zinc-700 text-zinc-300"
                       : "bg-amber-500/25 text-amber-200 border border-amber-400/50"
                   }`}
                 >
-                  {room.confirmationStatus}
+                  {displayRoom.confirmationStatus}
                 </span>
-                {room.rosterLocked && (
+                {displayRoom.rosterLocked && (
                   <span className="px-2.5 py-1 rounded-full text-xs font-black bg-purple-500/20 text-purple-200 border border-purple-400/40 inline-flex items-center gap-1">
                     <Lock className="w-3 h-3" /> ROSTER LOCKED
                   </span>
@@ -808,7 +872,7 @@ export default function RaceControlPage() {
             )}
           </div>
 
-          {!room ? (
+          {!displayRoom ? (
             <div className="rounded-xl bg-black/30 border border-white/[0.06] p-4 flex items-center justify-between text-sm text-zinc-400">
               <span>
                 Waiting for Mejichan to detect a Room Match. Open Uma Musume with Mejichan and join a room as Spectator.
@@ -826,55 +890,61 @@ export default function RaceControlPage() {
                 <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
                   <div className="text-zinc-400">Room ID</div>
                   <div className="font-mono text-base font-black text-white mt-0.5">
-                    #{room.roomId}
+                    #{displayRoom.roomId}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
                   <div className="text-zinc-400">Room Name</div>
                   <div className="font-bold text-white mt-0.5 truncate">
-                    {room.roomName || "Unavailable"}
+                    {displayRoom.roomName || "Unavailable"}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
                   <div className="text-zinc-400">Capacity</div>
                   <div className="font-mono font-black text-white mt-0.5">
-                    {room.currentEntryNum ?? room.participants.length} / {room.entryNum ?? "?"}
+                    {displayRoom.currentEntryNum ?? displayRoom.participants.length} / {displayRoom.entryNum ?? "?"}
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
                   <div className="text-zinc-400">Spectator Raw join_type</div>
                   <div className="font-mono font-bold text-sky-300 mt-0.5">
-                    {room.localJoinType ?? "n/a"} (watch: {String(room.isAllowWatching ?? "n/a")})
+                    {displayRoom.localJoinType ?? "n/a"} (watch: {String(displayRoom.isAllowWatching ?? "n/a")})
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-black/35 border border-white/[0.06]">
                   <div className="text-zinc-400">Associated Match</div>
                   <div className="font-bold text-amber-300 mt-0.5 truncate">
-                    {room.associatedMatchId
-                      ? allMatches.find((m) => m.id === room.associatedMatchId)?.title ||
-                        `Match #${allMatches.find((m) => m.id === room.associatedMatchId)?.matchNumber ?? "?"}`
+                    {displayRoom.associatedMatchId
+                      ? allMatches.find((m) => m.id === displayRoom.associatedMatchId)?.title ||
+                        `Match #${allMatches.find((m) => m.id === displayRoom.associatedMatchId)?.matchNumber ?? "?"}`
                       : "Not confirmed"}
                   </div>
                 </div>
               </div>
 
-              {/* Live Roster Preview from Mejichan */}
+              {/* Live Roster Preview from Mejichan with Real Uma Portraits */}
               <div className="rounded-xl bg-black/30 border border-white/[0.06] p-3.5">
-                <div className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">
-                  Detected Roster ({(room.rosterLocked && room.lockedRoster ? room.lockedRoster : room.participants).length} users)
-                  {room.rosterLocked ? " — Race Snapshot Locked" : " — Auto-syncing live"}
+                <div className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2.5">
+                  Detected Roster ({(displayRoom.rosterLocked && displayRoom.lockedRoster ? displayRoom.lockedRoster : displayRoom.participants).length} users)
+                  {displayRoom.rosterLocked ? " — Race Snapshot Locked" : room ? " — Auto-syncing live" : " — Persisted confirmed snapshot"}
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                  {(room.rosterLocked && room.lockedRoster ? room.lockedRoster : room.participants).map(
-                    (p) => (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {(displayRoom.rosterLocked && displayRoom.lockedRoster ? displayRoom.lockedRoster : displayRoom.participants).map(
+                    (p, pIdx) => (
                       <div
                         key={p.viewerId}
-                        className="px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.07] text-xs"
+                        className="px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-xs space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-white truncate">{p.name}</span>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: getTrainerFallbackColor(pIdx) }}
+                            />
+                            <span className="font-extrabold text-white truncate">{p.name.trim()}</span>
+                          </div>
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${
                               p.isSpectator
                                 ? "bg-sky-500/20 text-sky-300"
                                 : "bg-emerald-500/15 text-emerald-300"
@@ -884,10 +954,51 @@ export default function RaceControlPage() {
                           </span>
                         </div>
                         {p.trainedCharas.length > 0 && (
-                          <div className="mt-1 text-[11px] text-zinc-400 truncate">
-                            {p.trainedCharas
-                              .map((tc) => tc.name || (tc.cardId ? `Card ${tc.cardId}` : "Uma"))
-                              .join(", ")}
+                          <div className="space-y-1.5">
+                            {p.trainedCharas.map((tc, tcIdx) => {
+                              const art = resolveUmaImageUrls({
+                                cardId: tc.cardId ?? null,
+                                charaId: p.leaderCharaId ?? null,
+                              });
+                              const styleMeta = normalizeRunningStyle(tc.runningStyle);
+                              return (
+                                <div
+                                  key={`${p.viewerId}-${tc.trainedCharaId ?? tc.cardId ?? tcIdx}`}
+                                  className="flex items-center gap-2 p-1.5 rounded-lg bg-black/35 border border-white/[0.05]"
+                                >
+                                  <div className="w-8 h-8 rounded-md overflow-hidden border border-white/15 bg-black/50 shrink-0">
+                                    <UmaArtwork
+                                      urls={art.portraitCandidates}
+                                      alt={tc.name || "Uma"}
+                                      className="w-full h-full object-cover object-top"
+                                    />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold text-white truncate">
+                                      {tc.name || (tc.cardId ? `Card ${tc.cardId}` : "Uma")}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
+                                      {styleMeta && (
+                                        <span
+                                          className="px-1 py-0.2 rounded font-black uppercase"
+                                          style={{
+                                            backgroundColor: styleMeta.bg,
+                                            color: styleMeta.text,
+                                          }}
+                                        >
+                                          {styleMeta.label}
+                                        </span>
+                                      )}
+                                      {tc.rankScore != null && (
+                                        <span className="font-mono text-amber-300">
+                                          ★ {tc.rankScore.toLocaleString()}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -896,7 +1007,8 @@ export default function RaceControlPage() {
                 </div>
               </div>
 
-              {/* Hybrid Confirmation Actions */}
+              {/* Hybrid Confirmation Actions (only when live room is present in memory) */}
+              {room && (
               <div className="flex flex-wrap items-center gap-2.5">
                 <select
                   value={roomMatchChoice || activeMatch?.id || ""}
@@ -967,6 +1079,7 @@ export default function RaceControlPage() {
                   Retry Detection
                 </button>
               </div>
+              )}
             </div>
           )}
         </section>
@@ -1085,7 +1198,7 @@ export default function RaceControlPage() {
                     {
                       action: "set_pre_race_big_three",
                       matchId: activeMatch?.id ?? null,
-                      roomId: room?.roomId ?? null,
+                      roomId: displayRoom?.roomId ?? null,
                       selectionMethod: "manual",
                       entries: bigThreeDraft,
                       publish: false,
@@ -1104,7 +1217,7 @@ export default function RaceControlPage() {
                     {
                       action: "set_pre_race_big_three",
                       matchId: activeMatch?.id ?? null,
-                      roomId: room?.roomId ?? null,
+                      roomId: displayRoom?.roomId ?? null,
                       selectionMethod: "manual",
                       entries: bigThreeDraft,
                       publish: true,
@@ -1124,32 +1237,46 @@ export default function RaceControlPage() {
               No roster candidates available yet. Confirm a detected room or add match participants first.
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
               {bigThreeCandidates.map((cand) => {
                 const picked = bigThreeDraft.find((x) => x.id === cand.id);
+                const candArt = resolveUmaImageUrls({
+                  cardId: cand.cardId ?? null,
+                  charaId: cand.charaId ?? null,
+                  dbRenderImg: cand.portraitUrl ?? null,
+                });
                 return (
                   <button
                     key={cand.id}
                     type="button"
                     onClick={() => toggleBigThreeCandidate(cand)}
-                    className={`p-2.5 rounded-xl text-left border transition-all ${
+                    className={`p-2.5 rounded-xl text-left border transition-all flex items-center gap-2.5 ${
                       picked
                         ? "bg-amber-400/20 border-amber-400 text-white"
                         : "bg-black/35 border-white/10 text-zinc-300 hover:border-white/30"
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[10px] font-black">
-                      <span className="text-amber-300">
-                        {picked ? `SLOT #${picked.slot}` : cand.source === "room_roster" ? "ROOM" : "MATCH"}
-                      </span>
-                      {cand.teamName && (
-                        <span className="truncate max-w-[70px] opacity-70">{cand.teamName}</span>
-                      )}
+                    <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/15 bg-black/50 shrink-0">
+                      <UmaArtwork
+                        urls={candArt.portraitCandidates}
+                        alt={cand.charaName}
+                        className="w-full h-full object-cover object-top"
+                      />
                     </div>
-                    <div className="text-xs font-extrabold text-white truncate mt-1">
-                      {cand.charaName}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between text-[10px] font-black gap-1">
+                        <span className="text-amber-300">
+                          {picked ? `SLOT #${picked.slot}` : cand.source === "room_roster" ? "ROOM" : "MATCH"}
+                        </span>
+                        {cand.runningStyle && (
+                          <span className="truncate opacity-75">{cand.runningStyle}</span>
+                        )}
+                      </div>
+                      <div className="text-xs font-extrabold text-white truncate mt-0.5">
+                        {cand.charaName}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 truncate">{cand.trainerName}</div>
                     </div>
-                    <div className="text-[11px] text-zinc-400 truncate">{cand.trainerName}</div>
                   </button>
                 );
               })}
@@ -1249,41 +1376,55 @@ export default function RaceControlPage() {
                           (b.finishOrder ?? b.frame?.curOrder ?? 99) ||
                         a.identity.gate - b.identity.gate,
                     )
-                    .map((r) => (
-                      <div
-                        key={r.identity.gate}
-                        className="px-3 py-2 rounded-lg bg-black/35 border border-white/[0.06] flex items-center justify-between text-xs"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-9 font-mono font-black text-amber-300">
-                            {r.finishOrder
-                              ? `F#${r.finishOrder}`
-                              : r.frame?.curOrder
-                              ? `#${r.frame.curOrder}`
-                              : "--"}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px]">
-                            G{r.identity.gate}
-                          </span>
-                          <span className="font-bold text-white truncate">
-                            {r.identity.charaName}
-                          </span>
-                          {r.identity.trainerName && (
-                            <span className="text-zinc-400 truncate hidden sm:inline">
-                              · {r.identity.trainerName}
+                    .map((r) => {
+                      const runnerArt = resolveUmaImageUrls({
+                        charaId: r.identity.charaId ?? null,
+                      });
+                      return (
+                        <div
+                          key={r.identity.gate}
+                          className="px-3 py-2 rounded-lg bg-black/35 border border-white/[0.06] flex items-center justify-between text-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-9 font-mono font-black text-amber-300">
+                              {r.finishOrder
+                                ? `F#${r.finishOrder}`
+                                : r.frame?.curOrder
+                                ? `#${r.frame.curOrder}`
+                                : "--"}
                             </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono text-zinc-400">
-                          {r.frame?.distance != null && <span>{Math.round(r.frame.distance)}m</span>}
-                          {r.finished && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-sans font-bold text-[10px]">
-                              FIN
+                            <span className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px]">
+                              G{r.identity.gate}
                             </span>
-                          )}
+                            {runnerArt.portraitCandidates.length > 0 && (
+                              <div className="w-7 h-7 rounded-md overflow-hidden border border-white/15 bg-black/50 shrink-0">
+                                <UmaArtwork
+                                  urls={runnerArt.portraitCandidates}
+                                  alt={r.identity.charaName}
+                                  className="w-full h-full object-cover object-top"
+                                />
+                              </div>
+                            )}
+                            <span className="font-bold text-white truncate">
+                              {r.identity.charaName}
+                            </span>
+                            {r.identity.trainerName && (
+                              <span className="text-zinc-400 truncate hidden sm:inline">
+                                · {r.identity.trainerName}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono text-zinc-400">
+                            {r.frame?.distance != null && <span>{Math.round(r.frame.distance)}m</span>}
+                            {r.finished && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-sans font-bold text-[10px]">
+                                FIN
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                 </div>
               </>
             )}

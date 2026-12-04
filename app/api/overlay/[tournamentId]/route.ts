@@ -8,6 +8,7 @@ import { raceSessionStore } from "@/lib/race-engine/sessionStore";
 import { liveStandings } from "@/lib/race-engine/state";
 import { getLatestOfficialResult } from "@/lib/race-engine/repository";
 import { computeStandings, type OfficialResult } from "@/lib/race-engine/results";
+import type { RoomParticipant } from "@/lib/telemetry/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +91,7 @@ export async function GET(
         data: {
           tournamentId,
           overlayMode: "idle",
+          overlayThemePreset: "broadcast-dark",
           showRosterPanel: true,
           showEventHeader: true,
           showTournamentHeader: true,
@@ -200,23 +202,89 @@ export async function GET(
     }
 
     // Hybrid Spectator Guardrail: NEVER publish an unconfirmed Mejichan room to the live OBS overlay!
+    // If the operator already confirmed a room for this match and later left the lobby screen
+    // (or the local server restarted), preserve the confirmed DB RoomSession snapshot so overlays
+    // keep displaying the confirmed Mejichan roster smoothly.
     const raceState = raceSessionStore.getState(tournamentId);
-    const confirmedRoom =
-      raceState.room && raceState.room.confirmationStatus === "CONFIRMED"
-        ? {
-            roomId: raceState.room.roomId,
-            roomName: raceState.room.roomName,
-            entryNum: raceState.room.entryNum,
-            currentEntryNum: raceState.room.currentEntryNum,
-            isLocalSpectator: raceState.room.isLocalSpectator,
-            associatedMatchId: raceState.room.associatedMatchId,
-            rosterLocked: raceState.room.rosterLocked,
-            // Once race starts, serve the frozen lockedRoster so lobby changes never mutate live roster!
-            participants: raceState.room.rosterLocked && raceState.room.lockedRoster
-              ? raceState.room.lockedRoster
-              : raceState.room.participants,
-          }
-        : null;
+    const activeMatchId = overlaySettings.currentMatchId ?? null;
+    const liveConfirmedMatchesCurrent =
+      raceState.room &&
+      raceState.room.confirmationStatus === "CONFIRMED" &&
+      (!activeMatchId ||
+        !raceState.room.associatedMatchId ||
+        raceState.room.associatedMatchId === activeMatchId);
+
+    let confirmedRoom: {
+      roomId: string;
+      roomName: string | null;
+      entryNum: number | null;
+      currentEntryNum: number | null;
+      raceInstanceId: number | null;
+      season: number | null;
+      weather: number | null;
+      groundCondition: number | null;
+      isLocalSpectator: boolean;
+      associatedMatchId: string | null;
+      rosterLocked: boolean;
+      liveConnected: boolean;
+      participants: RoomParticipant[];
+    } | null = null;
+
+    if (liveConfirmedMatchesCurrent && raceState.room) {
+      confirmedRoom = {
+        roomId: raceState.room.roomId,
+        roomName: raceState.room.roomName,
+        entryNum: raceState.room.entryNum,
+        currentEntryNum: raceState.room.currentEntryNum,
+        raceInstanceId: raceState.room.raceInstanceId,
+        season: raceState.room.season,
+        weather: raceState.room.weather,
+        groundCondition: raceState.room.groundCondition,
+        isLocalSpectator: raceState.room.isLocalSpectator,
+        associatedMatchId: raceState.room.associatedMatchId,
+        rosterLocked: raceState.room.rosterLocked,
+        liveConnected: true,
+        // Once race starts, serve the frozen lockedRoster so lobby changes never mutate live roster!
+        participants:
+          raceState.room.rosterLocked && raceState.room.lockedRoster
+            ? raceState.room.lockedRoster
+            : raceState.room.participants,
+      };
+    } else if (!raceState.room || raceState.room.confirmationStatus !== "CANCELLED") {
+      const persistedRoom = await prisma.roomSession.findFirst({
+        where: {
+          tournamentId,
+          confirmedAt: { not: null },
+          confirmationStatus: { not: "CANCELLED" },
+          ...(activeMatchId
+            ? { OR: [{ matchId: activeMatchId }, { matchId: null }] }
+            : {}),
+        },
+        orderBy: [{ confirmedAt: "desc" }, { updatedAt: "desc" }],
+      });
+
+      if (persistedRoom) {
+        const rawRoster = (persistedRoom.lockedRaceRoster ?? persistedRoom.rosterSnapshot) as unknown;
+        const participants = Array.isArray(rawRoster) ? (rawRoster as RoomParticipant[]) : [];
+        if (participants.length > 0) {
+          confirmedRoom = {
+            roomId: persistedRoom.roomId,
+            roomName: persistedRoom.roomName,
+            entryNum: persistedRoom.entryNum,
+            currentEntryNum: persistedRoom.currentEntryNum,
+            raceInstanceId: persistedRoom.raceInstanceId,
+            season: null,
+            weather: null,
+            groundCondition: null,
+            isLocalSpectator: persistedRoom.spectatorDetected,
+            associatedMatchId: persistedRoom.matchId,
+            rosterLocked: Boolean(persistedRoom.rosterLockedAt),
+            liveConnected: false,
+            participants,
+          };
+        }
+      }
+    }
 
     const liveRace = {
       status: raceState.status,
@@ -450,7 +518,7 @@ export async function POST(
         maxOverlayWidth: validated.maxOverlayWidth ?? null,
         maxOverlayHeight: validated.maxOverlayHeight ?? null,
         opaqueBackground: validated.opaqueBackground ?? false,
-        overlayThemePreset: validated.overlayThemePreset || "fresh-green",
+        overlayThemePreset: validated.overlayThemePreset || "broadcast-dark",
         overlayCustomTheme:
           validated.overlayCustomTheme === undefined || validated.overlayCustomTheme === null
             ? Prisma.JsonNull

@@ -175,9 +175,14 @@ export interface ConfirmedRoomOverlayDTO {
   roomName: string | null;
   entryNum: number | null;
   currentEntryNum: number | null;
+  raceInstanceId?: number | null;
+  season?: number | null;
+  weather?: number | null;
+  groundCondition?: number | null;
   isLocalSpectator: boolean;
   associatedMatchId: string | null;
   rosterLocked: boolean;
+  liveConnected?: boolean;
   participants: RoomParticipant[];
 }
 

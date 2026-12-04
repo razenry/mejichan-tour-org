@@ -444,7 +444,7 @@ export default function OverlayControlPage() {
                         }
                         void patchOverlay(nextPayload, "Updated Individual Mode availability");
                       }}
-                      className="mt-0.5 rounded accent-[#246B4B]"
+                      className="mt-0.5 rounded accent-[#FACC15]"
                     />
                     <div>
                       <div className="text-xs font-extrabold font-display">Enable Individual Mode</div>
@@ -480,7 +480,7 @@ export default function OverlayControlPage() {
                         }
                         void patchOverlay(nextPayload, "Updated Team Mode availability");
                       }}
-                      className="mt-0.5 rounded accent-[#246B4B]"
+                      className="mt-0.5 rounded accent-[#FACC15]"
                     />
                     <div>
                       <div className="text-xs font-extrabold font-display">Enable Team Mode</div>
@@ -665,7 +665,7 @@ export default function OverlayControlPage() {
                         type="checkbox"
                         checked={item.value}
                         onChange={(e) => patchOverlay({ [item.key]: e.target.checked })}
-                        className="rounded accent-[#246B4B]"
+                        className="rounded accent-[#FACC15]"
                       />
                       <span className="truncate">{item.label}</span>
                     </label>
@@ -780,7 +780,7 @@ export default function OverlayControlPage() {
                     type="checkbox"
                     checked={overlay?.autoFit ?? true}
                     onChange={(e) => patchOverlay({ autoFit: e.target.checked })}
-                    className="w-4 h-4 rounded accent-[#246B4B]"
+                    className="w-4 h-4 rounded accent-[#FACC15]"
                   />
                 </label>
 
@@ -1041,7 +1041,7 @@ export default function OverlayControlPage() {
                 {/* Overlay Theme Presets */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {THEME_PRESET_LIST.map((p) => {
-                    const isActive = (overlay?.overlayThemePreset || "fresh-green") === p.id;
+                    const isActive = (overlay?.overlayThemePreset || "broadcast-dark") === p.id;
                     return (
                       <button
                         key={p.id}
@@ -1093,7 +1093,7 @@ export default function OverlayControlPage() {
                     type="checkbox"
                     checked={overlay?.opaqueBackground ?? false}
                     onChange={(e) => patchOverlay({ opaqueBackground: e.target.checked })}
-                    className="w-4 h-4 rounded accent-[#246B4B]"
+                    className="w-4 h-4 rounded accent-[#FACC15]"
                   />
                 </label>
 
@@ -1160,8 +1160,8 @@ export default function OverlayControlPage() {
                           onClick={() => {
                             setCustomOverlayDraft(DEFAULT_CUSTOM_COLORS);
                             void patchOverlay(
-                              { overlayThemePreset: "fresh-green", overlayCustomTheme: null },
-                              "Reset overlay theme to Fresh Green"
+                              { overlayThemePreset: "broadcast-dark", overlayCustomTheme: null },
+                              "Reset overlay theme to Broadcast Dark"
                             );
                           }}
                           className="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
@@ -1359,7 +1359,7 @@ export default function OverlayControlPage() {
                       type="checkbox"
                       checked={overlay?.animationsEnabled ?? true}
                       onChange={(e) => patchOverlay({ animationsEnabled: e.target.checked })}
-                      className="w-4 h-4 rounded accent-[#246B4B]"
+                      className="w-4 h-4 rounded accent-[#FACC15]"
                     />
                   </label>
 
@@ -1377,7 +1377,7 @@ export default function OverlayControlPage() {
                       type="checkbox"
                       checked={overlay?.idleAnimationsEnabled ?? true}
                       onChange={(e) => patchOverlay({ idleAnimationsEnabled: e.target.checked })}
-                      className="w-4 h-4 rounded accent-[#246B4B]"
+                      className="w-4 h-4 rounded accent-[#FACC15]"
                     />
                   </label>
 
@@ -1395,7 +1395,7 @@ export default function OverlayControlPage() {
                       type="checkbox"
                       checked={overlay?.floatingAnimationsEnabled ?? true}
                       onChange={(e) => patchOverlay({ floatingAnimationsEnabled: e.target.checked })}
-                      className="w-4 h-4 rounded accent-[#246B4B]"
+                      className="w-4 h-4 rounded accent-[#FACC15]"
                     />
                   </label>
 
@@ -1413,7 +1413,7 @@ export default function OverlayControlPage() {
                       type="checkbox"
                       checked={overlay?.reducedMotion ?? false}
                       onChange={(e) => patchOverlay({ reducedMotion: e.target.checked })}
-                      className="w-4 h-4 rounded accent-[#246B4B]"
+                      className="w-4 h-4 rounded accent-[#FACC15]"
                     />
                   </label>
                 </div>
@@ -1539,7 +1539,7 @@ export default function OverlayControlPage() {
                                   };
                                   void patchOverlay({ perOverlayAnimations: next });
                                 }}
-                                className="w-3.5 h-3.5 accent-[#246B4B]"
+                                className="w-3.5 h-3.5 accent-[#FACC15]"
                               />
                               <span>Trans</span>
                             </label>
@@ -1559,7 +1559,7 @@ export default function OverlayControlPage() {
                                   };
                                   void patchOverlay({ perOverlayAnimations: next });
                                 }}
-                                className="w-3.5 h-3.5 accent-[#246B4B]"
+                                className="w-3.5 h-3.5 accent-[#FACC15]"
                               />
                               <span>Idle</span>
                             </label>

@@ -1773,7 +1773,7 @@ export default function SpotlightAdminPage() {
                                   type="checkbox"
                                   checked={val}
                                   onChange={(e) => patchConfig({ [key]: e.target.checked })}
-                                  className="rounded accent-[#246B4B]"
+                                  className="rounded accent-[#FACC15]"
                                 />
                                 <span>{label}</span>
                               </label>

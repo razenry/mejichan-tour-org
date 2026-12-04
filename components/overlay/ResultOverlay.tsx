@@ -1,8 +1,10 @@
 "use client";
 
 import type { OverlayData } from "@/lib/useOverlayRealtime";
-import { resolveEffectiveDisplayMode } from "@/lib/overlayLayout";
+import { extractMatchParticipants, resolveEffectiveDisplayMode } from "@/lib/overlayLayout";
 import { resolveOverlayAnimation } from "@/lib/animations";
+import { resolveUmaImageUrls } from "@/lib/umaImages";
+import { UmaArtwork } from "@/components/overlay/UmaArtwork";
 import { Trophy } from "lucide-react";
 
 interface ResultOverlayProps {
@@ -45,6 +47,8 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
 
   const results = match.matchResults || [];
   const showTeamStandings = effectiveMode !== "individual";
+  const { participants: normalizedParticipants, teams: normalizedTeams } =
+    extractMatchParticipants(data);
 
   const displayTeams =
     match.matchTeams && match.matchTeams.length > 0
@@ -75,6 +79,21 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
       entries: 0,
     };
   });
+
+  // If no manual tournament teams exist yet, seed rows from Mejichan confirmed room trainers
+  if (Object.keys(teamTotalsMap).length === 0 && normalizedTeams.length > 0) {
+    normalizedTeams.forEach((team) => {
+      teamTotalsMap[team.teamId] = {
+        teamId: team.teamId,
+        teamName: team.teamName,
+        shortName: (team.teamShortName || team.teamName).toUpperCase(),
+        color: team.teamColor,
+        points: 0,
+        firsts: 0,
+        entries: team.participants.length,
+      };
+    });
+  }
 
   results.forEach((r) => {
     for (const team of displayTeams) {
@@ -248,47 +267,71 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
                       No race results recorded yet.
                     </div>
                   ) : (
-                    results.map((r, idx) => (
-                      <div
-                        key={r.id}
-                        className={`uma-stagger-in grid grid-cols-12 items-center ${
-                          is720p ? "px-6 py-3 text-base" : "px-8 py-4 text-lg"
-                        } font-bold`}
-                        style={
-                          {
-                            backgroundColor:
-                              r.rank === 1 ? "rgba(250, 204, 21, 0.05)" : "transparent",
-                            "--uma-delay": `${idx * 40}ms`,
-                          } as React.CSSProperties
-                        }
-                      >
-                        <div className="col-span-1 font-mono font-black text-white/85 flex items-center gap-1.5">
-                          <span>{r.rank}</span>
-                          {r.rank === 1 && (
-                            <Trophy
-                              className={`w-4 h-4 text-amber-400 ${
-                                anim.idleEnabled ? "uma-idle-breathe" : ""
-                              }`}
-                            />
-                          )}
-                        </div>
-                        <div className="col-span-4 font-display font-black text-white truncate">
-                          {r.player.name}
-                        </div>
-                        <div className="col-span-3 text-white/75 truncate">
-                          {r.character?.nameEn || "—"}
-                        </div>
+                    results.map((r, idx) => {
+                      const matchedNorm = normalizedParticipants.find(
+                        (np) =>
+                          np.playerName.trim().toLowerCase() === r.player.name.trim().toLowerCase() &&
+                          (!r.character?.nameEn ||
+                            np.uma?.characterName.trim().toLowerCase() ===
+                              r.character.nameEn.trim().toLowerCase())
+                      );
+                      const thumbUrls = matchedNorm?.uma?.portraitCandidates?.length
+                        ? matchedNorm.uma.portraitCandidates
+                        : resolveUmaImageUrls({
+                            dbThumbImg: r.character?.thumbImg ?? null,
+                          }).portraitCandidates;
+
+                      return (
                         <div
-                          className="col-span-2 text-center font-mono font-black"
-                          style={{ color: "#FACC15" }}
+                          key={r.id}
+                          className={`uma-stagger-in grid grid-cols-12 items-center ${
+                            is720p ? "px-6 py-3 text-base" : "px-8 py-4 text-lg"
+                          } font-bold`}
+                          style={
+                            {
+                              backgroundColor:
+                                r.rank === 1 ? "rgba(250, 204, 21, 0.05)" : "transparent",
+                              "--uma-delay": `${idx * 40}ms`,
+                            } as React.CSSProperties
+                          }
                         >
-                          {r.points}
+                          <div className="col-span-1 font-mono font-black text-white/85 flex items-center gap-1.5">
+                            <span>{r.rank}</span>
+                            {r.rank === 1 && (
+                              <Trophy
+                                className={`w-4 h-4 text-amber-400 ${
+                                  anim.idleEnabled ? "uma-idle-breathe" : ""
+                                }`}
+                              />
+                            )}
+                          </div>
+                          <div className="col-span-4 font-display font-black text-white truncate">
+                            {r.player.name}
+                          </div>
+                          <div className="col-span-3 text-white/85 flex items-center gap-2.5 min-w-0">
+                            {thumbUrls.length > 0 && (
+                              <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/15 bg-black/40 shrink-0">
+                                <UmaArtwork
+                                  urls={thumbUrls}
+                                  alt={r.character?.nameEn || r.player.name}
+                                  className="w-full h-full object-cover object-top"
+                                />
+                              </div>
+                            )}
+                            <span className="truncate">{r.character?.nameEn || "—"}</span>
+                          </div>
+                          <div
+                            className="col-span-2 text-center font-mono font-black"
+                            style={{ color: "#FACC15" }}
+                          >
+                            {r.points}
+                          </div>
+                          <div className="col-span-2 text-right font-mono text-white/70">
+                            {r.time || "—"}
+                          </div>
                         </div>
-                        <div className="col-span-2 text-right font-mono text-white/70">
-                          {r.time || "—"}
-                        </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>

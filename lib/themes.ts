@@ -1,4 +1,5 @@
 export type ThemePresetId =
+  | "broadcast-dark"
   | "fresh-green"
   | "forest"
   | "mint"
@@ -39,6 +40,26 @@ export interface ThemeTokens {
 }
 
 export const THEME_PRESETS: Record<Exclude<ThemePresetId, "custom">, ThemeTokens> = {
+  "broadcast-dark": {
+    id: "broadcast-dark",
+    label: "Broadcast Dark",
+    description: "Unified obsidian esports broadcast theme matching the Lobby overlay",
+    isDark: true,
+    primary: "#FACC15",
+    primaryDeep: "#EAB308",
+    primaryForeground: "#09080D",
+    secondary: "#1E192E",
+    accent: "#FDE68A",
+    background: "#09080D",
+    surface: "#12101A",
+    surfaceMuted: "#191624",
+    text: "#FFFFFF",
+    textMuted: "#A1A1AA",
+    border: "#2A253D",
+    accentYellow: "#FACC15",
+    accentBlue: "#38BDF8",
+    accentCoral: "#FB7185",
+  },
   "fresh-green": {
     id: "fresh-green",
     label: "Fresh Green",
@@ -162,22 +183,23 @@ export const THEME_PRESETS: Record<Exclude<ThemePresetId, "custom">, ThemeTokens
 };
 
 export const THEME_PRESET_LIST: ThemeTokens[] = [
+  THEME_PRESETS["broadcast-dark"],
+  THEME_PRESETS.dark,
   THEME_PRESETS["fresh-green"],
   THEME_PRESETS.forest,
   THEME_PRESETS.mint,
   THEME_PRESETS.ocean,
   THEME_PRESETS.sunset,
-  THEME_PRESETS.dark,
 ];
 
 export const DEFAULT_CUSTOM_COLORS: CustomThemeColors = {
-  primary: THEME_PRESETS["fresh-green"].primary,
-  secondary: THEME_PRESETS["fresh-green"].secondary,
-  accent: THEME_PRESETS["fresh-green"].accent,
-  background: THEME_PRESETS["fresh-green"].background,
-  surface: THEME_PRESETS["fresh-green"].surface,
-  text: THEME_PRESETS["fresh-green"].text,
-  border: THEME_PRESETS["fresh-green"].border,
+  primary: THEME_PRESETS["broadcast-dark"].primary,
+  secondary: THEME_PRESETS["broadcast-dark"].secondary,
+  accent: THEME_PRESETS["broadcast-dark"].accent,
+  background: THEME_PRESETS["broadcast-dark"].background,
+  surface: THEME_PRESETS["broadcast-dark"].surface,
+  text: THEME_PRESETS["broadcast-dark"].text,
+  border: THEME_PRESETS["broadcast-dark"].border,
 };
 
 function parseHexRgb(hex: string): { r: number; g: number; b: number } | null {
@@ -232,13 +254,13 @@ export function resolveThemeTokens(
   const safePreset: ThemePresetId =
     presetId && (presetId === "custom" || presetId in THEME_PRESETS)
       ? (presetId as ThemePresetId)
-      : "fresh-green";
+      : "broadcast-dark";
 
   if (safePreset !== "custom") {
     return THEME_PRESETS[safePreset];
   }
 
-  const base = THEME_PRESETS["fresh-green"];
+  const base = THEME_PRESETS["broadcast-dark"];
   const primary = isValidHexColor(custom?.primary) ? custom.primary : base.primary;
   const secondary = isValidHexColor(custom?.secondary) ? custom.secondary : base.secondary;
   const accent = isValidHexColor(custom?.accent) ? custom.accent : base.accent;

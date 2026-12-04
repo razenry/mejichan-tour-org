@@ -188,7 +188,7 @@ export function ThemeCustomizerModal({ isOpen, onClose }: ThemeCustomizerModalPr
                     </div>
                     <div className="text-xs font-extrabold font-display">{p.label}</div>
                     <div className="text-[10px] leading-tight mt-0.5" style={{ color: p.textMuted }}>
-                      {p.id === "fresh-green" ? "Default theme" : p.description.split(" ").slice(0, 4).join(" ")}
+                      {p.id === "broadcast-dark" ? "Default theme" : p.description.split(" ").slice(0, 4).join(" ")}
                     </div>
                   </button>
                 );

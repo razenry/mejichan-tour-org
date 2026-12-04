@@ -1,4 +1,5 @@
 import type { OverlayData } from "@/lib/useOverlayRealtime";
+import { getTrainerFallbackColor, resolveUmaImageUrls } from "@/lib/umaImages";
 
 export type ParticipantDisplayMode = "individual" | "team";
 export type LayoutPreset = "compact" | "balanced" | "comfortable";
@@ -110,6 +111,14 @@ export function getGateBadgeStyle(gate: number): { bg: string; text: string; bor
   }
 }
 
+export interface NormalizedUmaStats {
+  speed?: number | null;
+  stamina?: number | null;
+  power?: number | null;
+  guts?: number | null;
+  wiz?: number | null;
+}
+
 export interface NormalizedParticipant {
   id: string;
   playerId: string;
@@ -123,12 +132,20 @@ export interface NormalizedParticipant {
   order: number;
   gateNumber: number | null;
   runningStyle: RunningStyleMeta | null;
+  source?: "mejichan" | "manual";
   uma: {
     characterName: string;
     characterNameJp: string;
     outfitName: string | null;
     avatarImg: string;
+    renderImg?: string;
+    portraitCandidates?: string[];
+    standeeCandidates?: string[];
     accentColor: string | null;
+    cardId?: number | null;
+    trainedCharaId?: number | null;
+    rankScore?: number | null;
+    stats?: NormalizedUmaStats | null;
   } | null;
 }
 
@@ -166,9 +183,19 @@ function sortByGateOrOrder(a: NormalizedParticipant, b: NormalizedParticipant): 
   return a.playerName.localeCompare(b.playerName);
 }
 
+function normalizeNameKey(value?: string | null): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
 /**
- * Extracts a deduplicated list of participants (1 Uma per player, up to 18) from OverlayData
- * without mutating any DB records. Every valid participant is preserved and never silently hidden.
+ * Extracts a normalized list of participants (up to 18) and grouped teams from OverlayData.
+ *
+ * Source priority:
+ *  1. Verified & operator-confirmed Mejichan Room (`data.confirmedRoom`) matching the active match
+ *     — automatically resolves Uma Musume portraits & standees from `cardId`, maps running styles,
+ *     exposes verified `rankScore` & stats, and enriches with tournament team colors/logos if matched.
+ *  2. Manual match participants (`currentMatch.participants` / `matchTeams` / `memberUmas`).
+ *  3. Active live telemetry runners (`data.liveRace.runners`) when no room or manual roster exists.
  */
 export function extractMatchParticipants(data: OverlayData): {
   participants: NormalizedParticipant[];
@@ -176,12 +203,9 @@ export function extractMatchParticipants(data: OverlayData): {
 } {
   const match = data.currentMatch;
   const tournament = data.tournament;
-  if (!match) {
-    return { participants: [], teams: [] };
-  }
 
   const teamOrderMap = new Map<string, number>();
-  (match.matchTeams ?? []).forEach((mt, idx) => {
+  (match?.matchTeams ?? []).forEach((mt, idx) => {
     teamOrderMap.set(mt.team.id, mt.order ?? idx + 1);
   });
   (tournament?.teams ?? []).forEach((t, idx) => {
@@ -190,10 +214,254 @@ export function extractMatchParticipants(data: OverlayData): {
     }
   });
 
+  // Build lookup tables for tournament teams/players and live race gates
+  const tournamentTeams =
+    match?.matchTeams && match.matchTeams.length > 0
+      ? match.matchTeams.map((mt) => mt.team)
+      : (tournament?.teams ?? []);
+
+  const teamByPlayerName = new Map<
+    string,
+    {
+      teamId: string;
+      teamName: string;
+      teamShortName: string | null;
+      teamColor: string;
+      teamLogoUrl: string | null;
+      teamOrder: number;
+    }
+  >();
+  for (const team of tournamentTeams) {
+    const teamMeta = {
+      teamId: team.id,
+      teamName: team.name,
+      teamShortName: team.shortName ?? null,
+      teamColor: team.color || "#E11D48",
+      teamLogoUrl: team.logoUrl ?? null,
+      teamOrder: teamOrderMap.get(team.id) ?? 999,
+    };
+    teamByPlayerName.set(normalizeNameKey(team.name), teamMeta);
+    for (const m of team.members ?? []) {
+      if (m.player?.name) {
+        teamByPlayerName.set(normalizeNameKey(m.player.name), teamMeta);
+      }
+    }
+  }
+  for (const mp of match?.participants ?? []) {
+    if (mp.player?.name && mp.team) {
+      teamByPlayerName.set(normalizeNameKey(mp.player.name), {
+        teamId: mp.team.id,
+        teamName: mp.team.name,
+        teamShortName: mp.team.shortName ?? null,
+        teamColor: mp.team.color || "#E11D48",
+        teamLogoUrl: mp.team.logoUrl ?? null,
+        teamOrder: teamOrderMap.get(mp.team.id) ?? 999,
+      });
+    }
+  }
+
+  // Lookup manual Uma metadata (JP name, outfit title, DB image) if already cataloged in the match
+  const manualUmaByCharaName = new Map<
+    string,
+    {
+      nameJp: string;
+      outfitName: string | null;
+      dbRenderImg: string | null;
+      dbThumbImg: string | null;
+      accentColor: string | null;
+    }
+  >();
+  for (const mp of match?.participants ?? []) {
+    const char = mp.uma?.character;
+    if (!char) continue;
+    manualUmaByCharaName.set(normalizeNameKey(char.nameEn), {
+      nameJp: char.nameJp || "",
+      outfitName: mp.uma?.outfit?.outfitName || mp.uma?.outfit?.titleEn || null,
+      dbRenderImg: mp.uma?.outfit?.renderImg || char.detailImg || null,
+      dbThumbImg: mp.uma?.outfit?.thumbImg || char.thumbImg || null,
+      accentColor: char.colorMain || null,
+    });
+  }
+  for (const mu of match?.memberUmas ?? []) {
+    const char = mu.character;
+    if (!char) continue;
+    const key = normalizeNameKey(char.nameEn);
+    if (!manualUmaByCharaName.has(key)) {
+      manualUmaByCharaName.set(key, {
+        nameJp: char.nameJp || "",
+        outfitName: mu.outfit?.outfitName || mu.outfit?.titleEn || null,
+        dbRenderImg: mu.outfit?.renderImg || char.detailImg || null,
+        dbThumbImg: mu.outfit?.thumbImg || char.thumbImg || null,
+        accentColor: char.colorMain || null,
+      });
+    }
+  }
+
+  const liveRunners = data.liveRace?.runners ?? [];
+
+  // -------------------------------------------------------------------------
+  // 1. CONFIRMED MEJICHAN ROOM (Primary live game source of truth)
+  // -------------------------------------------------------------------------
+  const room = data.confirmedRoom;
+  const roomMatchesActive =
+    room &&
+    (!match?.id || !room.associatedMatchId || room.associatedMatchId === match.id);
+
+  if (roomMatchesActive && room && Array.isArray(room.participants)) {
+    const racers = room.participants.filter((p) => !p.isSpectator);
+    if (racers.length > 0) {
+      const mejichanList: NormalizedParticipant[] = [];
+      const usedLiveGates = new Set<number>();
+      let globalOrder = 0;
+
+      racers.forEach((trainer, trainerIdx) => {
+        const trainerName = (trainer.name || "").trim() || `Trainer ${trainerIdx + 1}`;
+        const trainerKey = normalizeNameKey(trainerName);
+        const matchedTeam = teamByPlayerName.get(trainerKey);
+        const fallbackColor = getTrainerFallbackColor(trainerIdx);
+
+        const teamId = matchedTeam?.teamId ?? `mejichan-trainer-${trainer.viewerId ?? trainerIdx}`;
+        const teamName = matchedTeam?.teamName ?? trainerName;
+        const teamShortName =
+          matchedTeam?.teamShortName ??
+          trainerName.replace(/\s+/g, "").slice(0, 6).toUpperCase();
+        const teamColor = matchedTeam?.teamColor ?? fallbackColor;
+        const teamLogoUrl = matchedTeam?.teamLogoUrl ?? null;
+        const teamOrder = matchedTeam?.teamOrder ?? trainerIdx + 1;
+
+        const charas = trainer.trainedCharas ?? [];
+
+        if (charas.length > 0) {
+          charas.forEach((tc, umaIdx) => {
+            globalOrder += 1;
+            const charaName =
+              (tc.name || "").trim() ||
+              (tc.cardId ? `Uma #${tc.cardId}` : "Unknown Uma");
+            const charaKey = normalizeNameKey(charaName);
+            const manualMeta = manualUmaByCharaName.get(charaKey);
+
+            // Attempt to match live race gate number by (charaName + trainerName) or charaId
+            const matchedRunner = liveRunners.find((r) => {
+              if (usedLiveGates.has(r.gate)) return false;
+              const sameTrainer =
+                !r.trainerName || normalizeNameKey(r.trainerName) === trainerKey;
+              const sameCharaName = normalizeNameKey(r.charaName) === charaKey;
+              const sameCharaId =
+                tc.cardId != null &&
+                r.charaId != null &&
+                (r.charaId === tc.cardId || r.charaId === Math.floor(tc.cardId / 100));
+              return (sameTrainer && sameCharaName) || (sameTrainer && sameCharaId);
+            });
+            if (matchedRunner) {
+              usedLiveGates.add(matchedRunner.gate);
+            }
+
+            const artwork = resolveUmaImageUrls({
+              cardId: tc.cardId ?? null,
+              charaId: trainer.leaderCharaId ?? null,
+              dbRenderImg: manualMeta?.dbRenderImg ?? null,
+              dbThumbImg: manualMeta?.dbThumbImg ?? null,
+            });
+
+            const hasStats =
+              tc.speed != null ||
+              tc.stamina != null ||
+              tc.power != null ||
+              tc.guts != null ||
+              tc.wiz != null;
+
+            mejichanList.push({
+              id: `mejichan-${trainer.viewerId ?? trainerIdx}-${tc.trainedCharaId ?? tc.cardId ?? umaIdx}`,
+              playerId: `mejichan-player-${trainer.viewerId ?? trainerIdx}`,
+              playerName: trainerName,
+              teamId,
+              teamName,
+              teamShortName,
+              teamColor,
+              teamLogoUrl,
+              teamOrder,
+              order: globalOrder,
+              gateNumber: matchedRunner?.gate ?? null,
+              runningStyle: normalizeRunningStyle(tc.runningStyle),
+              source: "mejichan",
+              uma: {
+                characterName: charaName,
+                characterNameJp: manualMeta?.nameJp || "",
+                outfitName: manualMeta?.outfitName ?? null,
+                avatarImg: artwork.portraitUrl || artwork.standeeUrl || "",
+                renderImg: artwork.standeeUrl || artwork.portraitUrl || "",
+                portraitCandidates: artwork.portraitCandidates,
+                standeeCandidates: artwork.standeeCandidates,
+                accentColor: manualMeta?.accentColor || teamColor,
+                cardId: tc.cardId ?? null,
+                trainedCharaId: tc.trainedCharaId ?? null,
+                rankScore: tc.rankScore ?? null,
+                stats: hasStats
+                  ? {
+                      speed: tc.speed ?? null,
+                      stamina: tc.stamina ?? null,
+                      power: tc.power ?? null,
+                      guts: tc.guts ?? null,
+                      wiz: tc.wiz ?? null,
+                    }
+                  : null,
+              },
+            });
+          });
+        } else {
+          // Trainer joined room but hasn't populated trainedCharas yet; show leader portrait if available
+          globalOrder += 1;
+          const artwork = resolveUmaImageUrls({
+            cardId: trainer.leaderCharaDressId ?? null,
+            charaId: trainer.leaderCharaId ?? null,
+          });
+          mejichanList.push({
+            id: `mejichan-${trainer.viewerId ?? trainerIdx}-pending`,
+            playerId: `mejichan-player-${trainer.viewerId ?? trainerIdx}`,
+            playerName: trainerName,
+            teamId,
+            teamName,
+            teamShortName,
+            teamColor,
+            teamLogoUrl,
+            teamOrder,
+            order: globalOrder,
+            gateNumber: null,
+            runningStyle: null,
+            source: "mejichan",
+            uma:
+              artwork.portraitUrl || artwork.standeeUrl
+                ? {
+                    characterName: "Selecting Uma...",
+                    characterNameJp: "",
+                    outfitName: null,
+                    avatarImg: artwork.portraitUrl || artwork.standeeUrl || "",
+                    renderImg: artwork.standeeUrl || artwork.portraitUrl || "",
+                    portraitCandidates: artwork.portraitCandidates,
+                    standeeCandidates: artwork.standeeCandidates,
+                    accentColor: teamColor,
+                    cardId: trainer.leaderCharaDressId ?? null,
+                    trainedCharaId: null,
+                    rankScore: null,
+                    stats: null,
+                  }
+                : null,
+          });
+        }
+      });
+
+      const clamped = mejichanList.slice(0, 18);
+      return buildParticipantsResult(clamped);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 2. MANUAL MATCH PARTICIPANTS (Standard configured tournament matches)
+  // -------------------------------------------------------------------------
   const list: NormalizedParticipant[] = [];
   const seenPlayerIds = new Set<string>();
 
-  if (match.participants && match.participants.length > 0) {
+  if (match && match.participants && match.participants.length > 0) {
     for (const p of match.participants) {
       if (p.status === "withdrawn") continue;
       if (seenPlayerIds.has(p.playerId)) continue;
@@ -202,7 +470,13 @@ export function extractMatchParticipants(data: OverlayData): {
       const umaSel = p.uma || (match.memberUmas ?? []).find((u) => u.playerId === p.playerId);
       const char = umaSel?.character;
       const outfit = umaSel?.outfit;
-      const avatarImg = outfit?.thumbImg || char?.thumbImg || "";
+      const artwork = resolveUmaImageUrls({
+        cardId: outfit?.outfitId ?? null,
+        charaId: char?.charaId ?? null,
+        dbRenderImg: outfit?.renderImg || char?.detailImg || null,
+        dbThumbImg: outfit?.thumbImg || char?.thumbImg || null,
+      });
+      const avatarImg = artwork.portraitUrl || outfit?.thumbImg || char?.thumbImg || "";
       const outfitName = outfit?.outfitName || outfit?.titleEn || null;
       const rawStyle = umaSel?.runningStyle ?? outfit?.runningStyle ?? null;
 
@@ -213,19 +487,24 @@ export function extractMatchParticipants(data: OverlayData): {
         teamId: p.teamId || null,
         teamName: p.team?.name || "Individual",
         teamShortName: p.team?.shortName ?? null,
-        teamColor: p.team?.color || "#246B4B",
+        teamColor: p.team?.color || "#E11D48",
         teamLogoUrl: p.team?.logoUrl ?? null,
         teamOrder: p.teamId ? (teamOrderMap.get(p.teamId) ?? 999) : 9999,
         order: p.order ?? list.length,
         gateNumber: p.gateNumber ?? umaSel?.gateNumber ?? null,
         runningStyle: normalizeRunningStyle(rawStyle),
+        source: "manual",
         uma: char
           ? {
               characterName: char.nameEn,
               characterNameJp: char.nameJp,
               outfitName,
               avatarImg,
+              renderImg: artwork.standeeUrl || avatarImg,
+              portraitCandidates: artwork.portraitCandidates,
+              standeeCandidates: artwork.standeeCandidates,
               accentColor: char.colorMain || null,
+              cardId: outfit?.outfitId ?? null,
             }
           : null,
       });
@@ -233,52 +512,110 @@ export function extractMatchParticipants(data: OverlayData): {
   }
 
   // Fallback for teams/members with MemberUma or matchTeams when MatchParticipant rows are sparse
-  const displayTeams =
-    match.matchTeams && match.matchTeams.length > 0
-      ? match.matchTeams.map((mt) => mt.team)
-      : (tournament?.teams ?? []);
+  if (match) {
+    const displayTeams =
+      match.matchTeams && match.matchTeams.length > 0
+        ? match.matchTeams.map((mt) => mt.team)
+        : (tournament?.teams ?? []);
 
-  for (const team of displayTeams) {
-    for (const member of team.members ?? []) {
-      const p = member.player;
-      if (!p || seenPlayerIds.has(p.id)) continue;
-      const umaSel = (match.memberUmas ?? []).find((u) => u.playerId === p.id);
-      if (!umaSel && list.length > 0) continue;
-      seenPlayerIds.add(p.id);
+    for (const team of displayTeams) {
+      for (const member of team.members ?? []) {
+        const p = member.player;
+        if (!p || seenPlayerIds.has(p.id)) continue;
+        const umaSel = (match.memberUmas ?? []).find((u) => u.playerId === p.id);
+        if (!umaSel && list.length > 0) continue;
+        seenPlayerIds.add(p.id);
 
-      const char = umaSel?.character;
-      const outfit = umaSel?.outfit;
-      const avatarImg = outfit?.thumbImg || char?.thumbImg || "";
-      const outfitName = outfit?.outfitName || outfit?.titleEn || null;
-      const rawStyle = umaSel?.runningStyle ?? outfit?.runningStyle ?? null;
+        const char = umaSel?.character;
+        const outfit = umaSel?.outfit;
+        const artwork = resolveUmaImageUrls({
+          cardId: outfit?.outfitId ?? null,
+          charaId: char?.charaId ?? null,
+          dbRenderImg: outfit?.renderImg || char?.detailImg || null,
+          dbThumbImg: outfit?.thumbImg || char?.thumbImg || null,
+        });
+        const avatarImg = artwork.portraitUrl || outfit?.thumbImg || char?.thumbImg || "";
+        const outfitName = outfit?.outfitName || outfit?.titleEn || null;
+        const rawStyle = umaSel?.runningStyle ?? outfit?.runningStyle ?? null;
 
-      list.push({
-        id: p.id,
-        playerId: p.id,
-        playerName: p.name,
-        teamId: team.id,
-        teamName: team.name,
-        teamShortName: team.shortName ?? null,
-        teamColor: team.color || "#246B4B",
-        teamLogoUrl: team.logoUrl ?? null,
-        teamOrder: teamOrderMap.get(team.id) ?? 999,
-        order: member.order ?? list.length,
-        gateNumber: umaSel?.gateNumber ?? null,
-        runningStyle: normalizeRunningStyle(rawStyle),
-        uma: char
-          ? {
-              characterName: char.nameEn,
-              characterNameJp: char.nameJp,
-              outfitName,
-              avatarImg,
-              accentColor: char.colorMain || null,
-            }
-          : null,
-      });
+        list.push({
+          id: p.id,
+          playerId: p.id,
+          playerName: p.name,
+          teamId: team.id,
+          teamName: team.name,
+          teamShortName: team.shortName ?? null,
+          teamColor: team.color || "#E11D48",
+          teamLogoUrl: team.logoUrl ?? null,
+          teamOrder: teamOrderMap.get(team.id) ?? 999,
+          order: member.order ?? list.length,
+          gateNumber: umaSel?.gateNumber ?? null,
+          runningStyle: normalizeRunningStyle(rawStyle),
+          source: "manual",
+          uma: char
+            ? {
+                characterName: char.nameEn,
+                characterNameJp: char.nameJp,
+                outfitName,
+                avatarImg,
+                renderImg: artwork.standeeUrl || avatarImg,
+                portraitCandidates: artwork.portraitCandidates,
+                standeeCandidates: artwork.standeeCandidates,
+                accentColor: char.colorMain || null,
+                cardId: outfit?.outfitId ?? null,
+              }
+            : null,
+        });
+      }
     }
   }
 
-  const clamped = list.slice(0, 18);
+  // -------------------------------------------------------------------------
+  // 3. LIVE TELEMETRY FALLBACK (when a live race is running without room/manual setup)
+  // -------------------------------------------------------------------------
+  if (list.length === 0 && liveRunners.length > 0) {
+    liveRunners.forEach((r, idx) => {
+      const trainerName = (r.trainerName || "").trim() || `Gate ${r.gate}`;
+      const matchedTeam = teamByPlayerName.get(normalizeNameKey(trainerName));
+      const fallbackColor = getTrainerFallbackColor(idx);
+      const artwork = resolveUmaImageUrls({ charaId: r.charaId ?? null });
+
+      list.push({
+        id: `live-gate-${r.gate}`,
+        playerId: `live-trainer-${normalizeNameKey(trainerName) || r.gate}`,
+        playerName: trainerName,
+        teamId: matchedTeam?.teamId ?? `live-team-${normalizeNameKey(trainerName) || r.gate}`,
+        teamName: matchedTeam?.teamName ?? trainerName,
+        teamShortName: matchedTeam?.teamShortName ?? trainerName.slice(0, 6).toUpperCase(),
+        teamColor: matchedTeam?.teamColor ?? fallbackColor,
+        teamLogoUrl: matchedTeam?.teamLogoUrl ?? null,
+        teamOrder: matchedTeam?.teamOrder ?? idx + 1,
+        order: r.gate,
+        gateNumber: r.gate,
+        runningStyle: null,
+        source: "mejichan",
+        uma: {
+          characterName: r.charaName || `Runner #${r.gate}`,
+          characterNameJp: "",
+          outfitName: null,
+          avatarImg: artwork.portraitUrl || artwork.standeeUrl || "",
+          renderImg: artwork.standeeUrl || artwork.portraitUrl || "",
+          portraitCandidates: artwork.portraitCandidates,
+          standeeCandidates: artwork.standeeCandidates,
+          accentColor: fallbackColor,
+          cardId: r.charaId ?? null,
+        },
+      });
+    });
+  }
+
+  return buildParticipantsResult(list.slice(0, 18));
+}
+
+function buildParticipantsResult(clamped: NormalizedParticipant[]): {
+  participants: NormalizedParticipant[];
+  teams: TeamGroupData[];
+} {
   const sortedIndividual = [...clamped].sort(sortByGateOrOrder);
 
   // Group by team (never reserve empty team containers for teams with 0 participants)

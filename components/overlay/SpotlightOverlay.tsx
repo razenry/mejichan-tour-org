@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { OverlayData, SpotlightEntryDTO } from "@/lib/useOverlayRealtime";
 import { hexToRgba, resolveThemeTokens, type ThemeTokens } from "@/lib/themes";
 import { normalizeRunningStyle } from "@/lib/overlayLayout";
+import { resolveUmaImageUrls } from "@/lib/umaImages";
 import { resolveOverlayAnimation } from "@/lib/animations";
 import { OverlayTransitionWrapper } from "@/components/overlay/OverlayTransitionWrapper";
 import { Sparkles, Star } from "lucide-react";
@@ -59,12 +60,12 @@ function FramelessArtwork({
 }) {
   const candidates = useMemo(
     () =>
-      [
-        entry.outfit?.renderImg,
-        entry.character?.detailImg,
-        entry.outfit?.thumbImg,
-        entry.character?.thumbImg,
-      ].filter((u): u is string => Boolean(u)),
+      resolveUmaImageUrls({
+        cardId: entry.outfit?.outfitId ?? null,
+        charaId: entry.character?.charaId ?? null,
+        dbRenderImg: entry.outfit?.renderImg || entry.character?.detailImg || null,
+        dbThumbImg: entry.outfit?.thumbImg || entry.character?.thumbImg || null,
+      }).standeeCandidates,
     [entry]
   );
   const [idx, setIdx] = useState(0);

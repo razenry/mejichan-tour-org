@@ -1,11 +1,11 @@
 "use client";
 
 import { memo } from "react";
-import Image from "next/image";
 import type { ComputedLayoutMetrics, NormalizedParticipant } from "@/lib/overlayLayout";
 import { getGateBadgeStyle } from "@/lib/overlayLayout";
 import type { ThemeTokens } from "@/lib/themes";
 import { hexToRgba } from "@/lib/themes";
+import { UmaArtwork } from "@/components/overlay/UmaArtwork";
 
 export interface ParticipantFieldVisibility {
   showGateNumbers: boolean;
@@ -115,27 +115,36 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
             border: `1.5px solid ${theme.border}`,
           }}
         >
-          {participant.uma?.avatarImg ? (
-            <Image
-              src={participant.uma.avatarImg}
-              alt={participant.uma.characterName}
-              fill
-              sizes={`${metrics.portraitPx}px`}
-              className={
-                visibility.umaImageStyle === "render" ? "object-contain p-0.5" : "object-cover"
-              }
-            />
-          ) : (
-            <div
-              className="w-full h-full flex items-center justify-center font-bold"
-              style={{
-                fontSize: `${metrics.metaFontPx}px`,
-                color: theme.textMuted,
-              }}
-            >
-              ?
-            </div>
-          )}
+          <UmaArtwork
+            urls={
+              visibility.umaImageStyle === "render"
+                ? participant.uma?.standeeCandidates ?? [
+                    participant.uma?.renderImg,
+                    participant.uma?.avatarImg,
+                  ]
+                : participant.uma?.portraitCandidates ?? [
+                    participant.uma?.avatarImg,
+                    participant.uma?.renderImg,
+                  ]
+            }
+            alt={participant.uma?.characterName || participant.playerName}
+            className={
+              visibility.umaImageStyle === "render"
+                ? "w-full h-full object-contain p-0.5"
+                : "w-full h-full object-cover object-top"
+            }
+            fallback={
+              <div
+                className="w-full h-full flex items-center justify-center font-bold"
+                style={{
+                  fontSize: `${metrics.metaFontPx}px`,
+                  color: theme.textMuted,
+                }}
+              >
+                ?
+              </div>
+            }
+          />
         </div>
       )}
 
@@ -189,16 +198,39 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
         )}
 
         {showOutfitRow && (
-          <span
-            className="font-medium whitespace-nowrap truncate leading-tight block"
-            style={{
-              fontSize: `${metrics.metaFontPx}px`,
-              color: theme.textMuted,
-            }}
-            title={participant.uma?.outfitName || "Original"}
-          >
-            {participant.uma?.outfitName || (participant.uma ? "Original" : "—")}
-          </span>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span
+              className="font-medium whitespace-nowrap truncate leading-tight block"
+              style={{
+                fontSize: `${metrics.metaFontPx}px`,
+                color: theme.textMuted,
+              }}
+              title={
+                participant.uma?.outfitName ||
+                (participant.uma?.rankScore != null
+                  ? `Score ${participant.uma.rankScore.toLocaleString()}`
+                  : "Original")
+              }
+            >
+              {participant.uma?.outfitName ||
+                (participant.uma?.rankScore != null
+                  ? `★ ${participant.uma.rankScore.toLocaleString()}`
+                  : participant.uma
+                  ? "Original"
+                  : "—")}
+            </span>
+            {participant.uma?.outfitName && participant.uma?.rankScore != null && (
+              <span
+                className="shrink-0 font-mono font-bold leading-none"
+                style={{
+                  fontSize: `${Math.max(8, metrics.metaFontPx - 1)}px`,
+                  color: theme.accentYellow,
+                }}
+              >
+                ★ {participant.uma.rankScore.toLocaleString()}
+              </span>
+            )}
+          </div>
         )}
       </div>
     </div>

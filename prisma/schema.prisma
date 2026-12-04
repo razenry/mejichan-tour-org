@@ -461,7 +461,7 @@ model OverlaySettings {
   maxOverlayWidth        Int?
   maxOverlayHeight       Int?
   opaqueBackground       Boolean  @default(false)
-  overlayThemePreset      String   @default("fresh-green") // fresh-green, forest, mint, ocean, sunset, dark, custom
+  overlayThemePreset      String   @default("broadcast-dark") // broadcast-dark, fresh-green, forest, mint, ocean, sunset, dark, custom
   overlayCustomTheme      Json?
   // Spotlight & Broadcast Animation Settings
   activeSpotlightConfigId   String?

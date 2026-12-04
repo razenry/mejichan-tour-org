@@ -2,13 +2,24 @@
 
 import type { OverlayData } from "@/lib/useOverlayRealtime";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
+import {
+  decodeRoomGroundCondition,
+  decodeRoomSeason,
+  decodeRoomWeather,
+} from "@/lib/umaImages";
 import { Sun, Cloud, CloudRain, Snowflake, Flame } from "lucide-react";
 
 export function TrackDetailPart({ data }: { data: OverlayData }) {
   const match = data.currentMatch;
-  if (!match) return null;
+  const confirmedRoom = data.confirmedRoom ?? null;
+  if (!match && !confirmedRoom) return null;
 
   const theme = resolveThemeTokens(data.overlayThemePreset, data.overlayCustomTheme);
+  const displayWeather = decodeRoomWeather(confirmedRoom?.weather) || match?.weather || "—";
+  const displayCondition =
+    decodeRoomGroundCondition(confirmedRoom?.groundCondition) || match?.trackCondition || "—";
+  const displaySeason = decodeRoomSeason(confirmedRoom?.season);
+  const displayDistance = data.liveRace?.courseDistance || match?.distance || null;
 
   const getWeatherIcon = (w: string) => {
     switch (w.toLowerCase()) {
@@ -54,13 +65,13 @@ export function TrackDetailPart({ data }: { data: OverlayData }) {
               className="text-[9px] uppercase font-bold block leading-none"
               style={{ color: theme.textMuted }}
             >
-              Category
+              {displaySeason ? `Category · ${displaySeason}` : "Category"}
             </span>
             <span
               className="text-xs font-extrabold uppercase font-display"
               style={{ color: theme.primaryDeep }}
             >
-              {match.raceType}
+              {match?.raceType || confirmedRoom?.roomName || "ROOM MATCH"}
             </span>
           </div>
         </div>
@@ -74,10 +85,12 @@ export function TrackDetailPart({ data }: { data: OverlayData }) {
             Course
           </span>
           <span className="text-xs font-bold" style={{ color: theme.text }}>
-            {match.trackName}{" "}
-            <span className="font-mono font-extrabold" style={{ color: theme.primaryDeep }}>
-              {match.distance}m
-            </span>
+            {match?.trackName || (confirmedRoom?.raceInstanceId ? `Course #${confirmedRoom.raceInstanceId}` : "Room Match")}{" "}
+            {displayDistance ? (
+              <span className="font-mono font-extrabold" style={{ color: theme.primaryDeep }}>
+                {displayDistance}m
+              </span>
+            ) : null}
           </span>
         </div>
 
@@ -90,8 +103,8 @@ export function TrackDetailPart({ data }: { data: OverlayData }) {
             Weather
           </span>
           <div className="flex items-center gap-1 text-xs font-bold" style={{ color: theme.text }}>
-            {getWeatherIcon(match.weather)}
-            <span>{match.weather}</span>
+            {getWeatherIcon(displayWeather)}
+            <span>{displayWeather}</span>
           </div>
         </div>
 
@@ -104,7 +117,7 @@ export function TrackDetailPart({ data }: { data: OverlayData }) {
             Condition
           </span>
           <span className="text-xs font-extrabold" style={{ color: theme.primaryDeep }}>
-            {match.trackCondition}
+            {displayCondition}
           </span>
         </div>
       </div>

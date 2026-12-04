@@ -97,7 +97,13 @@ export const TeamCompactGroup = memo(function TeamCompactGroup({
             )}
 
             {showTeamLogo && team.teamLogoUrl && (
-              <div className="relative w-5 h-5 rounded overflow-hidden shrink-0 border border-black/10 bg-white flex items-center justify-center">
+              <div
+                className="relative w-5 h-5 rounded overflow-hidden shrink-0 flex items-center justify-center"
+                style={{
+                  border: `1px solid ${theme.border}`,
+                  backgroundColor: theme.surface,
+                }}
+              >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={team.teamLogoUrl}

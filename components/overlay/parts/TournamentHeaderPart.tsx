@@ -2,13 +2,14 @@
 
 import type { OverlayData } from "@/lib/useOverlayRealtime";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
-import { Trophy } from "lucide-react";
+import { Radio, Trophy } from "lucide-react";
 
 export function TournamentHeaderPart({ data }: { data: OverlayData }) {
   const match = data.currentMatch;
   const tournament = data.tournament;
+  const confirmedRoom = data.confirmedRoom ?? null;
 
-  if (!match) return null;
+  if (!match && !confirmedRoom) return null;
 
   const theme = resolveThemeTokens(data.overlayThemePreset, data.overlayCustomTheme);
 
@@ -47,20 +48,37 @@ export function TournamentHeaderPart({ data }: { data: OverlayData }) {
             >
               {tournament.day || "LIVE TOURNAMENT"}
             </span>
-            <span className="w-1 h-1 rounded-full" style={{ backgroundColor: theme.border }} />
-            <span className="text-[11px] font-bold" style={{ color: theme.textMuted }}>
-              {match.group.name}
-            </span>
-            <span className="w-1 h-1 rounded-full" style={{ backgroundColor: theme.border }} />
-            <span
-              className="px-2 py-0.5 rounded font-extrabold text-[10px] font-display leading-none"
-              style={{
-                backgroundColor: theme.primaryDeep,
-                color: theme.primaryForeground,
-              }}
-            >
-              MATCH {match.matchNumber < 10 ? `0${match.matchNumber}` : match.matchNumber}
-            </span>
+            {match && (
+              <>
+                <span className="w-1 h-1 rounded-full" style={{ backgroundColor: theme.border }} />
+                <span className="text-[11px] font-bold" style={{ color: theme.textMuted }}>
+                  {match.group.name}
+                </span>
+                <span className="w-1 h-1 rounded-full" style={{ backgroundColor: theme.border }} />
+                <span
+                  className="px-2 py-0.5 rounded font-extrabold text-[10px] font-display leading-none"
+                  style={{
+                    backgroundColor: theme.primaryDeep,
+                    color: theme.primaryForeground,
+                  }}
+                >
+                  MATCH {match.matchNumber < 10 ? `0${match.matchNumber}` : match.matchNumber}
+                </span>
+              </>
+            )}
+            {confirmedRoom && (
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono font-bold text-[10px] leading-none"
+                style={{
+                  backgroundColor: "rgba(56, 189, 248, 0.14)",
+                  color: "#7DD3FC",
+                  border: "1px solid rgba(56, 189, 248, 0.35)",
+                }}
+              >
+                <Radio className="w-2.5 h-2.5" />
+                {confirmedRoom.roomName ? `${confirmedRoom.roomName} · ` : ""}#{confirmedRoom.roomId}
+              </span>
+            )}
           </div>
           <h2
             className="text-base font-black font-display tracking-tight leading-snug"

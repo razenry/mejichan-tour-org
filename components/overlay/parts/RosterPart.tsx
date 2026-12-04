@@ -10,14 +10,12 @@ interface RosterPartProps {
 }
 
 export function RosterPart({ data }: RosterPartProps) {
-  const match = data.currentMatch;
-  if (!match) return null;
-
   const effectiveMode = resolveEffectiveDisplayMode(data);
   if (!effectiveMode) return null;
 
   const { participants } = extractMatchParticipants(data);
   if (participants.length === 0) {
+    if (!data.currentMatch && !data.confirmedRoom) return null;
     const theme = resolveThemeTokens(data.overlayThemePreset, data.overlayCustomTheme);
     return (
       <div
@@ -32,7 +30,7 @@ export function RosterPart({ data }: RosterPartProps) {
             color: theme.textMuted,
           }}
         >
-          No participating players configured yet.
+          Waiting for Mejichan room or match participants...
         </div>
       </div>
     );
