@@ -104,14 +104,7 @@ function EditTeamModalInner({
         </div>
 
         {error && (
-          <div
-            className="px-3 py-2 rounded-lg text-xs font-semibold"
-            style={{
-              backgroundColor: "#FEF2F2",
-              border: "1px solid #FECACA",
-              color: "#B91C1C",
-            }}
-          >
+          <div className="px-3 py-2 rounded-lg text-xs font-semibold bg-red-500/15 border border-red-500/35 text-red-200">
             {error}
           </div>
         )}

@@ -19,7 +19,11 @@ interface UseTournamentsResult<T> {
  * - skips parsing + re-render when the payload did not change
  * - polls only while the browser tab is visible
  */
-export function useTournaments<T>(pollMs = 0): UseTournamentsResult<T> {
+export function useTournaments<T>(
+  pollMs = 0,
+  options?: { compact?: boolean },
+): UseTournamentsResult<T> {
+  const compact = options?.compact ?? false;
   const [tournaments, setTournaments] = useState<T[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -30,9 +34,10 @@ export function useTournaments<T>(pollMs = 0): UseTournamentsResult<T> {
   const refresh = useCallback((): Promise<void> => {
     if (inflight.current) return inflight.current;
     setRefreshing(true);
+    const url = compact ? "/api/tournaments?compact=1" : "/api/tournaments";
     const run = (async () => {
       try {
-        const res = await fetch("/api/tournaments", { cache: "no-store" });
+        const res = await fetch(url, { cache: "no-store" });
         const text = await res.text();
         if (!res.ok) throw new Error(`Server error (${res.status})`);
         if (text !== lastText.current) {
@@ -52,7 +57,7 @@ export function useTournaments<T>(pollMs = 0): UseTournamentsResult<T> {
     })();
     inflight.current = run;
     return run;
-  }, []);
+  }, [compact]);
 
   useEffect(() => {
     queueMicrotask(() => {

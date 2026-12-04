@@ -1,43 +1,42 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useMemo, useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { useTournaments } from "@/lib/useTournaments";
 import { ErrorState, TournamentsSkeleton } from "@/components/ui/Skeleton";
 import { TeamLogoUpload } from "@/components/admin/TeamLogoUpload";
 import { EditTeamModal, type EditableTeam } from "@/components/admin/EditTeamModal";
 import {
-  Trophy,
-  Plus,
+  CheckCircle2,
   Edit2,
-  Trash2,
-  Swords,
+  Flame,
   Loader2,
-  X,
+  Plus,
+  Radio,
+  Trash2,
+  Trophy,
   UserPlus,
+  Users,
+  X,
 } from "lucide-react";
 
-interface TeamMember {
+interface TeamMemberDTO {
   id: string;
   order: number;
-  player: {
-    id: string;
-    name: string;
-  };
+  player: { id: string; name: string };
 }
 
-interface Team {
+interface TeamDTO {
   id: string;
   name: string;
   shortName?: string | null;
   logoUrl?: string | null;
   color: string;
   order: number;
-  members: TeamMember[];
+  members: TeamMemberDTO[];
 }
 
-interface Match {
+interface MatchDTO {
   id: string;
   matchNumber: number;
   title: string | null;
@@ -45,1214 +44,1099 @@ interface Match {
   raceType: string;
   trackName: string;
   distance: number;
+  surface: string;
+  weather: string;
+  trackCondition: string;
 }
 
-interface Group {
+interface GroupDTO {
   id: string;
   name: string;
   order: number;
-  matches: Match[];
+  matches: MatchDTO[];
 }
 
-interface Tournament {
+interface TournamentDTO {
   id: string;
   name: string;
   day: string | null;
   stage?: string | null;
   status: string;
-  maxPlayersPerTeam?: number;
-  maxPlayersPerMatch?: number;
-  createdAt: string;
-  groups: Group[];
-  teams: Team[];
+  groups: GroupDTO[];
+  teams: TeamDTO[];
+  overlaySettings?: {
+    currentMatchId: string | null;
+    overlayMode: string;
+  } | null;
 }
 
-export default function TournamentsPage() {
+const RACE_TYPES = ["Sprint", "Mile", "Medium", "Long", "Dirt"] as const;
+const SURFACES = ["Turf", "Dirt"] as const;
+const WEATHERS = ["Sunny", "Cloudy", "Rainy", "Snowy"] as const;
+const CONDITIONS = ["Firm", "Good", "Yielding", "Soft", "Heavy", "Bad"] as const;
+const MATCH_STATUSES = ["Upcoming", "Ready", "Live", "Completed"] as const;
+
+export default function TournamentSetupPage() {
   const {
     tournaments,
     loaded,
-    error: loadError,
-    refresh: fetchTournaments,
-  } = useTournaments<Tournament>();
-  const [selectedTournamentId, setSelectedTournamentId] = useState<string>("");
+    error,
+    refresh: refreshTournaments,
+  } = useTournaments<TournamentDTO>(0, { compact: true });
 
-  // Create tournament
-  const [isCreatingTournament, setIsCreatingTournament] = useState(false);
-  const [newTourneyName, setNewTourneyName] = useState("");
-  const [newTourneyDay, setNewTourneyDay] = useState("Day 1");
-  const [newTourneyStatus, setNewTourneyStatus] = useState("Upcoming");
-  const [newMaxPlayersPerTeam, setNewMaxPlayersPerTeam] = useState(18);
+  const [selectedTournamentId, setSelectedTournamentId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
 
-  // Edit tournament
-  const [isEditingTournament, setIsEditingTournament] = useState(false);
-  const [editTourneyName, setEditTourneyName] = useState("");
-  const [editTourneyDay, setEditTourneyDay] = useState("");
-  const [editTourneyStatus, setEditTourneyStatus] = useState("");
-  const [editMaxPlayersPerTeam, setEditMaxPlayersPerTeam] = useState(18);
+  // Create tournament form
+  const [showCreateTourney, setShowCreateTourney] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newDay, setNewDay] = useState("Day 1");
+  const [newStage, setNewStage] = useState("Group Stage");
 
-  // Group creation
-  const [isAddingGroup, setIsAddingGroup] = useState(false);
+  // Edit tournament inline
+  const [editingTourney, setEditingTourney] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editDay, setEditDay] = useState("");
+  const [editStage, setEditStage] = useState("");
+  const [editStatus, setEditStatus] = useState("Live");
+
+  // Add group
+  const [addingGroup, setAddingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
 
-  // Team creation & editing
-  const [isAddingTeam, setIsAddingTeam] = useState(false);
-  const [newTeamName, setNewTeamName] = useState("");
-  const [newTeamShortName, setNewTeamShortName] = useState("");
-  const [newTeamLogoUrl, setNewTeamLogoUrl] = useState<string | null>(null);
-  const [newTeamColor, setNewTeamColor] = useState("#246B4B");
+  // Add/edit match
+  const [matchModalGroupId, setMatchModalGroupId] = useState<string | null>(null);
+  const [editingMatch, setEditingMatch] = useState<MatchDTO | null>(null);
+  const [mTitle, setMTitle] = useState("");
+  const [mNumber, setMNumber] = useState(1);
+  const [mTrack, setMTrack] = useState("Tokyo");
+  const [mDistance, setMDistance] = useState(2400);
+  const [mRaceType, setMRaceType] = useState<string>("Medium");
+  const [mSurface, setMSurface] = useState<string>("Turf");
+  const [mWeather, setMWeather] = useState<string>("Sunny");
+  const [mCondition, setMCondition] = useState<string>("Firm");
+  const [mStatus, setMStatus] = useState<string>("Upcoming");
+
+  // Optional team branding
+  const [showAddTeam, setShowAddTeam] = useState(false);
+  const [teamName, setTeamName] = useState("");
+  const [teamShort, setTeamShort] = useState("");
+  const [teamColor, setTeamColor] = useState("#E11D48");
+  const [teamLogo, setTeamLogo] = useState<string | null>(null);
   const [editingTeam, setEditingTeam] = useState<EditableTeam | null>(null);
+  const [addingMemberTeamId, setAddingMemberTeamId] = useState<string | null>(null);
+  const [memberName, setMemberName] = useState("");
 
-  // Player addition
-  const [addingPlayerTeamId, setAddingPlayerTeamId] = useState<string | null>(null);
-  const [newPlayerName, setNewPlayerName] = useState("");
-
-  const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const showFeedback = (msg: string) => {
-    setFeedback(msg);
-    setTimeout(() => setFeedback(null), 2500);
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2400);
   };
 
-  const selectedTournament =
-    tournaments.find((t) => t.id === selectedTournamentId) ||
-    tournaments.find((t) => t.status === "Live") ||
-    tournaments[0];
+  const tournament = useMemo(() => {
+    return (
+      tournaments.find((t) => t.id === selectedTournamentId) ||
+      tournaments.find((t) => t.status === "Live") ||
+      tournaments[0] ||
+      null
+    );
+  }, [tournaments, selectedTournamentId]);
+
+  const activeMatch = useMemo(() => {
+    if (!tournament) return null;
+    const all = tournament.groups.flatMap((g) => g.matches);
+    return all.find((m) => m.id === tournament.overlaySettings?.currentMatchId) || all[0] || null;
+  }, [tournament]);
 
   const handleCreateTournament = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTourneyName.trim()) return;
-    setSaving(true);
+    if (!newName.trim()) return;
+    setBusy(true);
     try {
-      const clampedLimit = Math.min(18, Math.max(1, Number(newMaxPlayersPerTeam) || 18));
       const res = await fetch("/api/tournaments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: newTourneyName.trim(),
-          day: newTourneyDay.trim() || "Day 1",
-          status: newTourneyStatus,
-          maxPlayersPerTeam: clampedLimit,
-          maxPlayersPerMatch: 18,
+          name: newName.trim(),
+          day: newDay.trim() || "Day 1",
+          stage: newStage.trim() || "Group Stage",
+          status: "Live",
         }),
       });
       const json = await res.json();
       if (json.success) {
-        await fetchTournaments();
         setSelectedTournamentId(json.data.id);
-        setIsCreatingTournament(false);
-        setNewTourneyName("");
-        showFeedback("Tournament created.");
-      } else {
-        alert(json.error || "Failed to create tournament.");
+        setNewName("");
+        setShowCreateTourney(false);
+        await refreshTournaments();
+        notify("Turnamen berhasil dibuat!");
       }
-    } catch (err) {
-      console.error("Error creating tournament:", err);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const handleUpdateTournament = async (e: React.FormEvent) => {
+  const openEditTourney = () => {
+    if (!tournament) return;
+    setEditName(tournament.name);
+    setEditDay(tournament.day || "Day 1");
+    setEditStage(tournament.stage || "Group Stage");
+    setEditStatus(tournament.status || "Live");
+    setEditingTourney(true);
+  };
+
+  const handleSaveTourney = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTournament) return;
-    setSaving(true);
+    if (!tournament || !editName.trim()) return;
+    setBusy(true);
     try {
-      const clampedLimit = Math.min(18, Math.max(1, Number(editMaxPlayersPerTeam) || 18));
-      const res = await fetch(`/api/tournaments/${selectedTournament.id}`, {
+      const res = await fetch(`/api/tournaments/${tournament.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: editTourneyName,
-          day: editTourneyDay,
-          status: editTourneyStatus,
-          maxPlayersPerTeam: clampedLimit,
+          name: editName.trim(),
+          day: editDay.trim() || null,
+          stage: editStage.trim() || null,
+          status: editStatus,
         }),
       });
       if (res.ok) {
-        await fetchTournaments();
-        setIsEditingTournament(false);
-        showFeedback("Tournament updated.");
+        setEditingTourney(false);
+        await refreshTournaments();
+        notify("Info turnamen diperbarui.");
       }
-    } catch (err) {
-      console.error("Error updating tournament:", err);
     } finally {
-      setSaving(false);
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteTourney = async (id: string, name: string) => {
+    if (!window.confirm(`Hapus turnamen "${name}" beserta semua match-nya?`)) return;
+    setBusy(true);
+    try {
+      await fetch(`/api/tournaments/${id}`, { method: "DELETE" });
+      if (selectedTournamentId === id) setSelectedTournamentId("");
+      await refreshTournaments();
+      notify("Turnamen dihapus.");
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleAddGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTournament || !newGroupName.trim()) return;
-    setSaving(true);
+    if (!tournament || !newGroupName.trim()) return;
+    setBusy(true);
     try {
       const res = await fetch("/api/groups", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          tournamentId: selectedTournament.id,
+          tournamentId: tournament.id,
           name: newGroupName.trim(),
-          order: selectedTournament.groups.length + 1,
+          order: tournament.groups.length + 1,
         }),
       });
       if (res.ok) {
-        await fetchTournaments();
-        setIsAddingGroup(false);
         setNewGroupName("");
-        showFeedback("Group added.");
+        setAddingGroup(false);
+        await refreshTournaments();
+        notify("Group ditambahkan.");
       }
-    } catch (err) {
-      console.error("Error adding group:", err);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const handleDeleteGroup = async (groupId: string) => {
-    if (!window.confirm("Delete this group and all matches inside it?")) return;
+  const openAddMatch = (group: GroupDTO) => {
+    setEditingMatch(null);
+    setMatchModalGroupId(group.id);
+    setMNumber(group.matches.length + 1);
+    setMTitle(`Match ${group.matches.length + 1}`);
+    setMTrack("Tokyo");
+    setMDistance(2400);
+    setMRaceType("Medium");
+    setMSurface("Turf");
+    setMWeather("Sunny");
+    setMCondition("Firm");
+    setMStatus("Upcoming");
+  };
+
+  const openEditMatch = (groupId: string, m: MatchDTO) => {
+    setEditingMatch(m);
+    setMatchModalGroupId(groupId);
+    setMNumber(m.matchNumber);
+    setMTitle(m.title || "");
+    setMTrack(m.trackName);
+    setMDistance(m.distance);
+    setMRaceType(m.raceType);
+    setMSurface(m.surface || "Turf");
+    setMWeather(m.weather);
+    setMCondition(m.trackCondition);
+    setMStatus(m.status);
+  };
+
+  const handleSaveMatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!matchModalGroupId) return;
+    setBusy(true);
     try {
-      await fetch(`/api/groups/${groupId}`, { method: "DELETE" });
-      await fetchTournaments();
-    } catch (err) {
-      console.error("Error deleting group:", err);
+      const payload = {
+        groupId: matchModalGroupId,
+        matchNumber: Number(mNumber) || 1,
+        title: mTitle.trim() || null,
+        trackName: mTrack.trim() || "Tokyo",
+        distance: Math.min(4000, Math.max(800, Number(mDistance) || 2400)),
+        raceType: mRaceType,
+        surface: mSurface,
+        weather: mWeather,
+        trackCondition: mCondition,
+        status: mStatus,
+      };
+      const res = editingMatch
+        ? await fetch(`/api/matches/${editingMatch.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          })
+        : await fetch("/api/matches", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+      if (res.ok) {
+        setMatchModalGroupId(null);
+        setEditingMatch(null);
+        await refreshTournaments();
+        notify(editingMatch ? "Match diperbarui." : "Match ditambahkan.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteMatch = async (matchId: string) => {
+    if (!window.confirm("Hapus match ini?")) return;
+    setBusy(true);
+    try {
+      await fetch(`/api/matches/${matchId}`, { method: "DELETE" });
+      await refreshTournaments();
+      notify("Match dihapus.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSetActiveMatch = async (matchId: string) => {
+    if (!tournament) return;
+    setBusy(true);
+    try {
+      await fetch(`/api/overlay/${tournament.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentMatchId: matchId,
+          overlayThemePreset: "broadcast-dark",
+        }),
+      });
+      await refreshTournaments();
+      notify("Match aktif di OBS diperbarui!");
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleAddTeam = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTournament || !newTeamName.trim()) return;
-    setSaving(true);
+    if (!tournament || !teamName.trim()) return;
+    setBusy(true);
     try {
       const res = await fetch("/api/teams", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          tournamentId: selectedTournament.id,
-          name: newTeamName.trim(),
-          shortName: newTeamShortName.trim() || null,
-          logoUrl: newTeamLogoUrl || null,
-          color: newTeamColor,
-          order: selectedTournament.teams.length + 1,
+          tournamentId: tournament.id,
+          name: teamName.trim(),
+          shortName: teamShort.trim() || null,
+          color: teamColor,
+          logoUrl: teamLogo,
+          order: tournament.teams.length,
         }),
       });
       if (res.ok) {
-        await fetchTournaments();
-        setIsAddingTeam(false);
-        setNewTeamName("");
-        setNewTeamShortName("");
-        setNewTeamLogoUrl(null);
-        showFeedback("Team added.");
+        setTeamName("");
+        setTeamShort("");
+        setTeamLogo(null);
+        setShowAddTeam(false);
+        await refreshTournaments();
+        notify("Tim ditambahkan.");
       }
-    } catch (err) {
-      console.error("Error adding team:", err);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const handleDeleteTeam = async (teamId: string) => {
-    if (!window.confirm("Delete this team? This removes its membership entries.")) return;
+  const handleDeleteTeam = async (teamId: string, name: string) => {
+    if (!window.confirm(`Hapus tim "${name}"?`)) return;
+    setBusy(true);
     try {
       await fetch(`/api/teams/${teamId}`, { method: "DELETE" });
-      await fetchTournaments();
-    } catch (err) {
-      console.error("Error deleting team:", err);
+      await refreshTournaments();
+      notify("Tim dihapus.");
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleAddPlayer = async (teamId: string) => {
-    if (!newPlayerName.trim()) return;
-    setSaving(true);
+  const handleAddMember = async (e: React.FormEvent, teamId: string) => {
+    e.preventDefault();
+    if (!memberName.trim()) return;
+    setBusy(true);
     try {
       const res = await fetch("/api/players", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          teamId,
-          name: newPlayerName.trim(),
-        }),
+        body: JSON.stringify({ name: memberName.trim(), teamId }),
       });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        await fetchTournaments();
-        setAddingPlayerTeamId(null);
-        setNewPlayerName("");
-        showFeedback("Player registered.");
-      } else {
-        alert(json.error || "Failed to add player.");
+      if (res.ok) {
+        setMemberName("");
+        setAddingMemberTeamId(null);
+        await refreshTournaments();
+        notify("Trainer ditambahkan ke tim.");
       }
-    } catch (err) {
-      console.error("Error adding player:", err);
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   };
 
-  const handleDeletePlayer = async (playerId: string) => {
-    if (!window.confirm("Remove this player from the roster?")) return;
+  const handleRemoveMember = async (playerId: string) => {
+    setBusy(true);
     try {
       await fetch(`/api/players/${playerId}`, { method: "DELETE" });
-      await fetchTournaments();
-    } catch (err) {
-      console.error("Error removing player:", err);
+      await refreshTournaments();
+    } finally {
+      setBusy(false);
     }
   };
 
+  if (!loaded) {
+    return (
+      <AdminShell loading>
+        <TournamentsSkeleton />
+      </AdminShell>
+    );
+  }
+
+  if (error && tournaments.length === 0) {
+    return (
+      <AdminShell>
+        <ErrorState message={error} onRetry={() => void refreshTournaments()} />
+      </AdminShell>
+    );
+  }
+
   return (
-    <AdminShell tournament={selectedTournament} loading={!loaded}>
-      <div className="max-w-7xl mx-auto space-y-6">
-        {feedback && (
-          <div
-            className="px-4 py-2.5 rounded-xl text-xs font-bold"
-            style={{
-              backgroundColor: "var(--theme-secondary)",
-              border: "1px solid var(--theme-primary)",
-              color: "var(--theme-primary-deep)",
-            }}
-          >
-            {feedback}
-          </div>
-        )}
-
-        {/* Header Bar */}
-        <div
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-xl"
-          style={{
-            backgroundColor: "var(--theme-surface)",
-            border: "1px solid var(--theme-border)",
-          }}
-        >
+    <AdminShell
+      tournament={tournament}
+      currentMatch={activeMatch}
+      overlayMode={tournament?.overlaySettings?.overlayMode}
+    >
+      <div className="max-w-7xl mx-auto space-y-5 pb-14">
+        {/* Header */}
+        <div className="rounded-2xl bg-[#12101A] border border-[#2A253D] p-5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-black font-display">Tournament &amp; Team Management</h1>
-            <p className="text-xs mt-0.5" style={{ color: "var(--theme-text-muted)" }}>
-              Configure tournament metadata, competition groups, participating teams, and players (up to 18 per team).
-            </p>
+            <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#FACC15]">
+              Event, Tracks & Team Branding
+            </div>
+            <h1 className="text-2xl font-black font-display text-white">
+              Tournament Setup
+            </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsCreatingTournament(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-extrabold cursor-pointer"
-            style={{
-              backgroundColor: "var(--theme-primary-deep)",
-              color: "var(--theme-primary-fg)",
-            }}
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Tournament</span>
-          </button>
-        </div>
-
-        {/* Loading / error / empty are three different states — never show "empty" while loading */}
-        {!loaded ? (
-          <TournamentsSkeleton />
-        ) : loadError && tournaments.length === 0 ? (
-          <ErrorState message={loadError} onRetry={() => void fetchTournaments()} />
-        ) : tournaments.length === 0 ? (
-          <div
-            className="p-10 rounded-2xl text-center space-y-3"
-            style={{
-              backgroundColor: "var(--theme-surface)",
-              border: "1.5px dashed var(--theme-border)",
-            }}
-          >
-            <Trophy className="w-10 h-10 mx-auto" style={{ color: "var(--theme-primary-deep)" }} />
-            <h2 className="text-base font-black font-display">
-              Belum ada turnamen. Buat turnamen pertama untuk mulai mengatur pertandingan.
-            </h2>
+          <div className="flex items-center gap-2.5">
+            {toast && (
+              <span className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                {toast}
+              </span>
+            )}
             <button
               type="button"
-              onClick={() => setIsCreatingTournament(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-extrabold cursor-pointer"
-              style={{
-                backgroundColor: "var(--theme-primary-deep)",
-                color: "var(--theme-primary-fg)",
-              }}
+              onClick={() => setShowCreateTourney((v) => !v)}
+              className="px-3.5 py-2 rounded-lg bg-[#FACC15] hover:bg-[#FDE047] text-[#09080D] text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>Create First Tournament</span>
+              <Plus className="w-4 h-4" /> New Tournament
             </button>
           </div>
-        ) : (
-          <>
-            {/* Tournament Selector Tab bar */}
-            <div
-              className="flex items-center gap-2 overflow-x-auto pb-2"
-              style={{ borderBottom: "1px solid var(--theme-border)" }}
-            >
-              {tournaments.map((t) => {
-                const isSelected = t.id === selectedTournament?.id;
+        </div>
+
+        {/* Create Tournament Form */}
+        {showCreateTourney && (
+          <form
+            onSubmit={handleCreateTournament}
+            className="rounded-2xl bg-[#12101A] border border-[#FACC15]/45 p-5 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+          >
+            <div className="md:col-span-5">
+              <label className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                Tournament Name
+              </label>
+              <input
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. Champions Meeting Cup"
+                className="w-full mt-1 px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-sm font-bold text-white"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                Day
+              </label>
+              <input
+                value={newDay}
+                onChange={(e) => setNewDay(e.target.value)}
+                placeholder="Day 1"
+                className="w-full mt-1 px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-sm font-bold text-white"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                Stage
+              </label>
+              <input
+                value={newStage}
+                onChange={(e) => setNewStage(e.target.value)}
+                placeholder="Group Stage / Finals"
+                className="w-full mt-1 px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-sm font-bold text-white"
+              />
+            </div>
+            <div className="md:col-span-2 flex gap-2">
+              <button
+                type="submit"
+                disabled={busy}
+                className="flex-1 py-2 rounded-lg bg-[#FACC15] text-[#09080D] text-xs font-black cursor-pointer disabled:opacity-50"
+              >
+                Create
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateTourney(false)}
+                className="p-2 rounded-lg bg-[#191624] border border-[#2A253D] text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* LEFT: Tournament Selector List */}
+          <aside className="lg:col-span-4 rounded-2xl bg-[#12101A] border border-[#2A253D] p-4 space-y-2.5">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400 px-1">
+              Tournaments ({tournaments.length})
+            </div>
+            {tournaments.length === 0 ? (
+              <div className="p-4 text-xs text-zinc-400 text-center">
+                Klik &quot;New Tournament&quot; untuk memulai.
+              </div>
+            ) : (
+              tournaments.map((t) => {
+                const selected = t.id === tournament?.id;
                 return (
-                  <button
-                    type="button"
+                  <div
                     key={t.id}
                     onClick={() => setSelectedTournamentId(t.id)}
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0"
-                    style={
-                      isSelected
-                        ? {
-                            backgroundColor: "var(--theme-secondary)",
-                            border: "1px solid var(--theme-primary)",
-                            color: "var(--theme-primary-deep)",
-                          }
-                        : {
-                            backgroundColor: "var(--theme-surface)",
-                            border: "1px solid var(--theme-border)",
-                            color: "var(--theme-text-muted)",
-                          }
-                    }
+                    className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                      selected
+                        ? "bg-[#1E192E] border-[#FACC15]/60"
+                        : "bg-[#191624] border-[#2A253D] hover:border-white/25"
+                    }`}
                   >
-                    <Trophy className="w-3.5 h-3.5" />
-                    <span>{t.name}</span>
-                    <span
-                      className="text-[9px] px-1.5 py-0.5 rounded-full font-mono uppercase"
-                      style={
-                        t.status === "Live"
-                          ? { backgroundColor: "var(--theme-coral)", color: "#FFFFFF" }
-                          : {
-                              backgroundColor: "var(--theme-surface-muted)",
-                              color: "var(--theme-text-muted)",
-                            }
-                      }
-                    >
-                      {t.status}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {selectedTournament && (
-              <div className="space-y-6">
-                {/* Tournament Meta Card */}
-                <div
-                  className="p-5 rounded-xl flex flex-wrap items-center justify-between gap-4"
-                  style={{
-                    backgroundColor: "var(--theme-surface)",
-                    border: "1px solid var(--theme-border)",
-                  }}
-                >
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-xl font-black font-display">
-                        {selectedTournament.name}
-                      </h2>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase"
-                        style={
-                          selectedTournament.status === "Live"
-                            ? { backgroundColor: "var(--theme-coral)", color: "#FFFFFF" }
-                            : {
-                                backgroundColor: "var(--theme-surface-muted)",
-                                color: "var(--theme-text-muted)",
-                                border: "1px solid var(--theme-border)",
-                              }
-                        }
-                      >
-                        ● {selectedTournament.status}
-                      </span>
-                    </div>
-                    <p className="text-xs mt-1" style={{ color: "var(--theme-text-muted)" }}>
-                      Schedule: <strong>{selectedTournament.day || "Day 1"}</strong> • Max Players/Team:{" "}
-                      <strong>{selectedTournament.maxPlayersPerTeam ?? 18}</strong> (hard limit 18) • ID:{" "}
-                      <span className="font-mono">{selectedTournament.id}</span>
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditTourneyName(selectedTournament.name);
-                      setEditTourneyDay(selectedTournament.day || "Day 1");
-                      setEditTourneyStatus(selectedTournament.status);
-                      setEditMaxPlayersPerTeam(selectedTournament.maxPlayersPerTeam ?? 18);
-                      setIsEditingTournament(true);
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  >
-                    <Edit2 className="w-3.5 h-3.5" style={{ color: "var(--theme-primary-deep)" }} />
-                    <span>Edit Tournament</span>
-                  </button>
-                </div>
-
-                {/* Two Column Section: Groups Manager & Teams Manager */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Left: Groups & Matches */}
-                  <div
-                    className="p-5 rounded-xl space-y-4"
-                    style={{
-                      backgroundColor: "var(--theme-surface)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  >
-                    <div
-                      className="flex items-center justify-between pb-3"
-                      style={{ borderBottom: "1px solid var(--theme-border)" }}
-                    >
-                      <div>
-                        <h3 className="text-sm font-black uppercase tracking-wider font-display">
-                          Tournament Groups
-                        </h3>
-                        <p className="text-xs" style={{ color: "var(--theme-text-muted)" }}>
-                          Competition pools and matches within each group
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setIsAddingGroup(true)}
-                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
-                        style={{
-                          backgroundColor: "var(--theme-secondary)",
-                          color: "var(--theme-primary-deep)",
-                          border: "1px solid var(--theme-primary)",
-                        }}
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Group</span>
-                      </button>
-                    </div>
-
-                    {isAddingGroup && (
-                      <form
-                        onSubmit={handleAddGroup}
-                        className="p-3 rounded-xl flex items-center gap-2"
-                        style={{
-                          backgroundColor: "var(--theme-secondary)",
-                          border: "1px solid var(--theme-primary)",
-                        }}
-                      >
-                        <input
-                          type="text"
-                          required
-                          placeholder="Group name (e.g. Group A, Finals)"
-                          value={newGroupName}
-                          onChange={(e) => setNewGroupName(e.target.value)}
-                          className="flex-1 px-3 py-1.5 rounded-lg text-xs focus:outline-none"
-                          style={{
-                            backgroundColor: "var(--theme-surface)",
-                            border: "1px solid var(--theme-border)",
-                          }}
-                          autoFocus
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Trophy
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            selected ? "text-[#FACC15]" : "text-zinc-500"
+                          }`}
                         />
-                        <button
-                          type="submit"
-                          disabled={saving}
-                          className="px-3 py-1.5 text-xs font-extrabold rounded-lg cursor-pointer"
-                          style={{
-                            backgroundColor: "var(--theme-primary-deep)",
-                            color: "var(--theme-primary-fg)",
-                          }}
+                        <span className="text-sm font-black font-display text-white truncate">
+                          {t.name}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-zinc-400 mt-0.5">
+                        {t.day || "Day 1"} · {t.stage || "Broadcast"} · {t.status}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteTourney(t.id, t.name);
+                      }}
+                      className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10"
+                      title="Delete tournament"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </aside>
+
+          {/* RIGHT: Active Tournament Matches + Optional Teams */}
+          <div className="lg:col-span-8 space-y-5">
+            {tournament && (
+              <>
+                {/* Selected Tournament Info Bar */}
+                <section className="rounded-2xl bg-[#12101A] border border-[#2A253D] p-5">
+                  {editingTourney ? (
+                    <form onSubmit={handleSaveTourney} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-5">
+                        <label className="text-[10px] font-bold uppercase text-zinc-400">Name</label>
+                        <input
+                          required
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          className="w-full mt-1 px-3 py-1.5 rounded-lg bg-[#191624] border border-[#2A253D] text-sm font-bold text-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-bold uppercase text-zinc-400">Day</label>
+                        <input
+                          value={editDay}
+                          onChange={(e) => setEditDay(e.target.value)}
+                          className="w-full mt-1 px-3 py-1.5 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="text-[10px] font-bold uppercase text-zinc-400">Stage</label>
+                        <input
+                          value={editStage}
+                          onChange={(e) => setEditStage(e.target.value)}
+                          className="w-full mt-1 px-3 py-1.5 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-bold uppercase text-zinc-400">Status</label>
+                        <select
+                          value={editStatus}
+                          onChange={(e) => setEditStatus(e.target.value)}
+                          className="w-full mt-1 px-2 py-1.5 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
                         >
-                          Save
-                        </button>
+                          <option value="Upcoming">Upcoming</option>
+                          <option value="Live">Live</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-12 flex justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => setIsAddingGroup(false)}
-                          className="p-1.5 cursor-pointer"
-                          style={{ color: "var(--theme-text-muted)" }}
+                          onClick={() => setEditingTourney(false)}
+                          className="px-3 py-1.5 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-zinc-300"
                         >
-                          <X className="w-4 h-4" />
+                          Cancel
                         </button>
-                      </form>
-                    )}
-
-                    <div className="space-y-3">
-                      {selectedTournament.groups.length === 0 ? (
-                        <div
-                          className="p-6 rounded-xl text-center space-y-2"
-                          style={{
-                            backgroundColor: "var(--theme-surface-muted)",
-                            border: "1px dashed var(--theme-border)",
-                          }}
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="px-4 py-1.5 rounded-lg bg-[#FACC15] text-[#09080D] text-xs font-black"
                         >
-                          <p className="text-xs font-semibold" style={{ color: "var(--theme-text-muted)" }}>
-                            Belum ada grup. Buat grup pertama untuk menambahkan match.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setIsAddingGroup(true)}
-                            className="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
-                            style={{
-                              backgroundColor: "var(--theme-primary-deep)",
-                              color: "var(--theme-primary-fg)",
-                            }}
-                          >
-                            + Add Group
-                          </button>
-                        </div>
-                      ) : (
-                        selectedTournament.groups.map((group) => (
-                          <div
-                            key={group.id}
-                            className="p-3.5 rounded-xl space-y-2.5"
-                            style={{
-                              backgroundColor: "var(--theme-surface-muted)",
-                              border: "1px solid var(--theme-border)",
-                            }}
-                          >
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <span className="font-extrabold text-sm font-display">
-                                  {group.name}
-                                </span>
-                                <span
-                                  className="text-[10px] font-semibold"
-                                  style={{ color: "var(--theme-text-muted)" }}
-                                >
-                                  ({group.matches.length} Matches)
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1.5">
-                                <Link
-                                  href={`/admin/matches?tournamentId=${selectedTournament.id}&groupId=${group.id}`}
-                                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1"
-                                  style={{
-                                    backgroundColor: "var(--theme-surface)",
-                                    border: "1px solid var(--theme-border)",
-                                    color: "var(--theme-primary-deep)",
-                                  }}
-                                >
-                                  <Swords className="w-3 h-3" />
-                                  <span>Manage Matches</span>
-                                </Link>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteGroup(group.id)}
-                                  className="p-1 cursor-pointer"
-                                  style={{ color: "var(--theme-coral)" }}
-                                  title="Delete Group"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {group.matches.length > 0 && (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                                {group.matches.map((m) => (
-                                  <div
-                                    key={m.id}
-                                    className="px-2.5 py-2 rounded-lg text-xs flex items-center justify-between"
-                                    style={{
-                                      backgroundColor: "var(--theme-surface)",
-                                      border: "1px solid var(--theme-border)",
-                                    }}
-                                  >
-                                    <div className="min-w-0">
-                                      <span
-                                        className="font-bold font-display block truncate"
-                                        style={{ color: "var(--theme-primary-deep)" }}
-                                      >
-                                        M{m.matchNumber}: {m.title || "Match"}
-                                      </span>
-                                      <p
-                                        className="text-[10px] truncate"
-                                        style={{ color: "var(--theme-text-muted)" }}
-                                      >
-                                        {m.trackName} {m.distance}m • {m.raceType}
-                                      </p>
-                                    </div>
-                                    <span
-                                      className="text-[10px] px-1.5 py-0.5 rounded font-mono shrink-0"
-                                      style={{
-                                        backgroundColor: "var(--theme-surface-muted)",
-                                        color: "var(--theme-text-muted)",
-                                      }}
-                                    >
-                                      {m.status}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right: Teams & Players Manager */}
-                  <div
-                    className="p-5 rounded-xl space-y-4"
-                    style={{
-                      backgroundColor: "var(--theme-surface)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  >
-                    <div
-                      className="flex items-center justify-between pb-3"
-                      style={{ borderBottom: "1px solid var(--theme-border)" }}
-                    >
+                          Save Info
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <h3 className="text-sm font-black uppercase tracking-wider font-display">
-                          Participating Teams &amp; Players
-                        </h3>
-                        <p className="text-xs" style={{ color: "var(--theme-text-muted)" }}>
-                          Team colors are independent from dashboard &amp; overlay themes.
+                        <h2 className="text-lg font-black font-display text-white">
+                          {tournament.name}
+                        </h2>
+                        <p className="text-xs text-zinc-400">
+                          {tournament.day || "Day 1"} · {tournament.stage || "Group Stage"} · Status:{" "}
+                          <span className="text-[#FACC15] font-bold">{tournament.status}</span>
                         </p>
                       </div>
-
                       <button
                         type="button"
-                        onClick={() => setIsAddingTeam(true)}
-                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
-                        style={{
-                          backgroundColor: "var(--theme-secondary)",
-                          color: "var(--theme-primary-deep)",
-                          border: "1px solid var(--theme-primary)",
-                        }}
+                        onClick={openEditTourney}
+                        className="px-3 py-1.5 rounded-lg bg-[#191624] hover:bg-white/10 border border-[#2A253D] text-xs font-bold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Team</span>
+                        <Edit2 className="w-3.5 h-3.5 text-[#FACC15]" /> Edit Info
                       </button>
                     </div>
+                  )}
+                </section>
 
-                    {isAddingTeam && (
-                      <form
-                        onSubmit={handleAddTeam}
-                        className="p-3.5 rounded-xl space-y-2.5"
-                        style={{
-                          backgroundColor: "var(--theme-secondary)",
-                          border: "1px solid var(--theme-primary)",
-                        }}
+                {/* Matches & Tracks Section */}
+                <section className="rounded-2xl bg-[#12101A] border border-[#2A253D] p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Flame className="w-4 h-4 text-[#FACC15]" />
+                      <h3 className="text-sm font-black font-display uppercase tracking-wider">
+                        Matches & Track Conditions
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAddingGroup((v) => !v)}
+                      className="px-2.5 py-1 rounded-lg bg-[#191624] hover:bg-white/10 border border-[#2A253D] text-xs font-bold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#FACC15]" /> Add Group
+                    </button>
+                  </div>
+
+                  {addingGroup && (
+                    <form onSubmit={handleAddGroup} className="flex items-center gap-2">
+                      <input
+                        required
+                        value={newGroupName}
+                        onChange={(e) => setNewGroupName(e.target.value)}
+                        placeholder="e.g. Finals / Group B"
+                        className="flex-1 px-3 py-1.5 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-3 py-1.5 rounded-lg bg-[#FACC15] text-[#09080D] text-xs font-black"
                       >
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            required
-                            placeholder="Team name (e.g. Team Spica)"
-                            value={newTeamName}
-                            onChange={(e) => setNewTeamName(e.target.value)}
-                            className="flex-1 px-3 py-1.5 rounded-lg text-xs focus:outline-none"
-                            style={{
-                              backgroundColor: "var(--theme-surface)",
-                              border: "1px solid var(--theme-border)",
-                            }}
-                            autoFocus
-                          />
-                          <div className="flex items-center gap-1.5">
-                            <label className="text-[10px] font-bold">Color:</label>
-                            <input
-                              type="color"
-                              value={newTeamColor}
-                              onChange={(e) => setNewTeamColor(e.target.value)}
-                              className="w-7 h-7 rounded border cursor-pointer bg-transparent"
-                            />
-                          </div>
+                        Save
+                      </button>
+                    </form>
+                  )}
+
+                  <div className="space-y-4">
+                    {tournament.groups.map((group) => (
+                      <div
+                        key={group.id}
+                        className="rounded-xl bg-[#191624] border border-[#2A253D] p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black uppercase tracking-wider text-[#FACC15]">
+                            {group.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openAddMatch(group)}
+                            className="px-2.5 py-1 rounded-lg bg-[#12101A] hover:bg-[#FACC15]/15 hover:text-[#FACC15] border border-[#2A253D] text-[11px] font-bold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" /> Add Match
+                          </button>
                         </div>
 
+                        <div className="space-y-2">
+                          {group.matches.map((m) => {
+                            const isActive = tournament.overlaySettings?.currentMatchId === m.id;
+                            return (
+                              <div
+                                key={m.id}
+                                className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                                  isActive
+                                    ? "bg-[#1E192E] border-[#FACC15]/60"
+                                    : "bg-[#12101A] border-[#2A253D]"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="px-1.5 py-0.5 rounded bg-[#FACC15]/15 text-[#FACC15] font-mono text-[11px] font-black">
+                                      M{m.matchNumber}
+                                    </span>
+                                    <span className="text-sm font-extrabold text-white truncate">
+                                      {m.title || `Match ${m.matchNumber}`}
+                                    </span>
+                                    {isActive && (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 inline-flex items-center gap-1">
+                                        <CheckCircle2 className="w-3 h-3" /> ACTIVE ON OBS
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-zinc-400 mt-1">
+                                    {m.trackName} {m.distance}m · {m.raceType} · {m.surface} ·{" "}
+                                    {m.weather} · {m.trackCondition}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {!isActive && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleSetActiveMatch(m.id)}
+                                      className="px-2.5 py-1.5 rounded-lg bg-[#FACC15] hover:bg-[#FDE047] text-[#09080D] text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Radio className="w-3 h-3" /> Set Active
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditMatch(group.id, m)}
+                                    className="p-1.5 rounded-lg bg-[#191624] hover:bg-white/10 border border-[#2A253D] text-zinc-300 cursor-pointer"
+                                    title="Edit track & match"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteMatch(m.id)}
+                                    className="p-1.5 rounded-lg bg-[#191624] hover:bg-rose-500/15 border border-[#2A253D] text-zinc-400 hover:text-rose-400 cursor-pointer"
+                                    title="Delete match"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Optional Teams & Branding Section */}
+                <section className="rounded-2xl bg-[#12101A] border border-[#2A253D] p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-[#FACC15]" />
+                        <h3 className="text-sm font-black font-display uppercase tracking-wider">
+                          Teams & Branding (Optional)
+                        </h3>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 mt-0.5">
+                        Jika nama Trainer di sini cocok dengan nama Trainer di Room Mejichan, warna & logo tim otomatis tampil di semua overlay.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddTeam((v) => !v)}
+                      className="px-3 py-1.5 rounded-lg bg-[#191624] hover:bg-white/10 border border-[#2A253D] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#FACC15]" /> Add Team
+                    </button>
+                  </div>
+
+                  {showAddTeam && (
+                    <form
+                      onSubmit={handleAddTeam}
+                      className="p-4 rounded-xl bg-[#191624] border border-[#FACC15]/40 space-y-3"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <input
-                          type="text"
-                          maxLength={12}
-                          placeholder="Short tag (optional, e.g. SPC)"
-                          value={newTeamShortName}
-                          onChange={(e) => setNewTeamShortName(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-xs"
-                          style={{
-                            backgroundColor: "var(--theme-surface)",
-                            border: "1px solid var(--theme-border)",
-                          }}
+                          required
+                          value={teamName}
+                          onChange={(e) => setTeamName(e.target.value)}
+                          placeholder="Team Name (e.g. Team Spica)"
+                          className="px-3 py-2 rounded-lg bg-[#12101A] border border-[#2A253D] text-xs font-bold text-white"
                         />
-
-                        <TeamLogoUpload value={newTeamLogoUrl} onChange={setNewTeamLogoUrl} />
-
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setIsAddingTeam(false)}
-                            className="px-3 py-1 text-xs font-semibold cursor-pointer"
-                            style={{ color: "var(--theme-text-muted)" }}
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="submit"
-                            disabled={saving}
-                            className="px-3.5 py-1.5 text-xs font-extrabold rounded-lg cursor-pointer"
-                            style={{
-                              backgroundColor: "var(--theme-primary-deep)",
-                              color: "var(--theme-primary-fg)",
-                            }}
-                          >
-                            Save Team
-                          </button>
+                        <input
+                          value={teamShort}
+                          onChange={(e) => setTeamShort(e.target.value)}
+                          placeholder="Short Tag (e.g. SPC)"
+                          maxLength={12}
+                          className="px-3 py-2 rounded-lg bg-[#12101A] border border-[#2A253D] text-xs font-bold text-white"
+                        />
+                        <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#12101A] border border-[#2A253D]">
+                          <span className="text-xs font-mono text-zinc-300">{teamColor}</span>
+                          <input
+                            type="color"
+                            value={teamColor}
+                            onChange={(e) => setTeamColor(e.target.value)}
+                            className="w-7 h-6 bg-transparent cursor-pointer"
+                          />
                         </div>
-                      </form>
-                    )}
-
-                    <div className="space-y-3">
-                      {selectedTournament.teams.length === 0 ? (
-                        <div
-                          className="p-6 rounded-xl text-center space-y-2"
-                          style={{
-                            backgroundColor: "var(--theme-surface-muted)",
-                            border: "1px dashed var(--theme-border)",
-                          }}
+                      </div>
+                      <TeamLogoUpload value={teamLogo} onChange={setTeamLogo} />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowAddTeam(false)}
+                          className="px-3 py-1.5 rounded-lg bg-[#12101A] border border-[#2A253D] text-xs font-bold text-zinc-300"
                         >
-                          <p className="text-xs font-semibold" style={{ color: "var(--theme-text-muted)" }}>
-                            Belum ada tim atau peserta. Tambahkan tim untuk mendaftarkan player.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => setIsAddingTeam(true)}
-                            className="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
-                            style={{
-                              backgroundColor: "var(--theme-primary-deep)",
-                              color: "var(--theme-primary-fg)",
-                            }}
-                          >
-                            + Add Team
-                          </button>
-                        </div>
-                      ) : (
-                        selectedTournament.teams.map((team) => (
-                          <div
-                            key={team.id}
-                            className="p-3.5 rounded-xl space-y-3"
-                            style={{
-                              backgroundColor: "var(--theme-surface-muted)",
-                              borderTop: "1px solid var(--theme-border)",
-                              borderRight: "1px solid var(--theme-border)",
-                              borderBottom: "1px solid var(--theme-border)",
-                              borderLeft: `4px solid ${team.color}`,
-                            }}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="px-4 py-1.5 rounded-lg bg-[#FACC15] text-[#09080D] text-xs font-black"
+                        >
+                          Create Team
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {tournament.teams.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {tournament.teams.map((team) => (
+                        <div
+                          key={team.id}
+                          className="p-3.5 rounded-xl bg-[#191624] border border-[#2A253D] space-y-2.5"
+                          style={{ borderTop: `3px solid ${team.color}` }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {team.logoUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={team.logoUrl}
+                                  alt={team.name}
+                                  className="w-6 h-6 rounded object-contain bg-[#12101A] border border-[#2A253D] shrink-0"
+                                />
+                              ) : (
                                 <span
                                   className="w-3 h-3 rounded-full shrink-0"
                                   style={{ backgroundColor: team.color }}
                                 />
-                                {team.logoUrl && (
-                                  <div className="w-5 h-5 rounded overflow-hidden shrink-0 border border-black/10 bg-white flex items-center justify-center">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                      src={team.logoUrl}
-                                      alt={team.name}
-                                      className="w-full h-full object-contain"
-                                    />
-                                  </div>
-                                )}
-                                <h4 className="font-extrabold text-sm font-display truncate">
-                                  {team.name}
-                                </h4>
-                                <span
-                                  className="text-[10px] font-mono shrink-0"
-                                  style={{ color: "var(--theme-text-muted)" }}
-                                >
-                                  ({team.members.length}/{selectedTournament.maxPlayersPerTeam ?? 18})
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAddingPlayerTeamId(team.id);
-                                    setNewPlayerName("");
-                                  }}
-                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
-                                  style={{
-                                    backgroundColor: "var(--theme-surface)",
-                                    border: "1px solid var(--theme-border)",
-                                    color: "var(--theme-primary-deep)",
-                                  }}
-                                >
-                                  <UserPlus className="w-3 h-3" />
-                                  <span>Add Player</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingTeam(team)}
-                                  className="p-1.5 rounded-lg cursor-pointer"
-                                  style={{
-                                    backgroundColor: "var(--theme-surface)",
-                                    border: "1px solid var(--theme-border)",
-                                    color: "var(--theme-primary-deep)",
-                                  }}
-                                  title="Edit Team"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteTeam(team.id)}
-                                  className="p-1 cursor-pointer"
-                                  style={{ color: "var(--theme-coral)" }}
-                                  title="Delete Team"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {addingPlayerTeamId === team.id && (
-                              <div
-                                className="flex items-center gap-2 p-2 rounded-lg"
-                                style={{
-                                  backgroundColor: "var(--theme-surface)",
-                                  border: "1px solid var(--theme-primary)",
-                                }}
-                              >
-                                <input
-                                  type="text"
-                                  placeholder="Player / Trainer name"
-                                  value={newPlayerName}
-                                  onChange={(e) => setNewPlayerName(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") {
-                                      e.preventDefault();
-                                      void handleAddPlayer(team.id);
-                                    }
-                                  }}
-                                  className="flex-1 px-2.5 py-1 bg-transparent text-xs focus:outline-none"
-                                  autoFocus
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => handleAddPlayer(team.id)}
-                                  className="px-2.5 py-1 text-xs font-extrabold rounded-md cursor-pointer"
-                                  style={{
-                                    backgroundColor: "var(--theme-primary-deep)",
-                                    color: "var(--theme-primary-fg)",
-                                  }}
-                                >
-                                  Add
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setAddingPlayerTeamId(null)}
-                                  className="p-1 cursor-pointer"
-                                  style={{ color: "var(--theme-text-muted)" }}
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
-
-                            <div className="space-y-1.5">
-                              {team.members.length === 0 ? (
-                                <p
-                                  className="text-[11px] italic"
-                                  style={{ color: "var(--theme-text-muted)" }}
-                                >
-                                  Belum ada peserta. Tambahkan player untuk mulai membuat lineup.
-                                </p>
-                              ) : (
-                                team.members.map((m) => (
-                                  <div
-                                    key={m.id}
-                                    className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg"
-                                    style={{
-                                      backgroundColor: "var(--theme-surface)",
-                                      border: "1px solid var(--theme-border)",
-                                    }}
-                                  >
-                                    <span className="font-semibold">{m.player.name}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeletePlayer(m.player.id)}
-                                      className="p-0.5 cursor-pointer"
-                                      style={{ color: "var(--theme-coral)" }}
-                                      title="Remove Player"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                ))
                               )}
+                              <span className="text-sm font-black text-white truncate">
+                                {team.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setAddingMemberTeamId(team.id)}
+                                className="p-1.5 rounded bg-[#12101A] hover:bg-white/10 text-zinc-300"
+                                title="Link Trainer Name"
+                              >
+                                <UserPlus className="w-3.5 h-3.5 text-[#FACC15]" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingTeam(team)}
+                                className="p-1.5 rounded bg-[#12101A] hover:bg-white/10 text-zinc-300"
+                                title="Edit Team"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteTeam(team.id, team.name)}
+                                className="p-1.5 rounded bg-[#12101A] hover:bg-rose-500/15 text-zinc-400 hover:text-rose-400"
+                                title="Delete Team"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
-                        ))
-                      )}
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {team.members.length === 0 ? (
+                              <span className="text-[11px] text-zinc-500">
+                                Belum ada trainer terhubung
+                              </span>
+                            ) : (
+                              team.members.map((m) => (
+                                <span
+                                  key={m.id}
+                                  className="px-2 py-0.5 rounded-full bg-[#12101A] border border-[#2A253D] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1"
+                                >
+                                  {m.player.name}
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRemoveMember(m.player.id)}
+                                    className="text-zinc-500 hover:text-rose-400"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              ))
+                            )}
+                          </div>
+
+                          {addingMemberTeamId === team.id && (
+                            <form
+                              onSubmit={(e) => void handleAddMember(e, team.id)}
+                              className="flex items-center gap-1.5 pt-1"
+                            >
+                              <input
+                                required
+                                value={memberName}
+                                onChange={(e) => setMemberName(e.target.value)}
+                                placeholder="Exact Trainer name in game"
+                                className="flex-1 px-2.5 py-1 rounded bg-[#12101A] border border-[#2A253D] text-xs text-white"
+                                autoFocus
+                              />
+                              <button
+                                type="submit"
+                                disabled={busy}
+                                className="px-2.5 py-1 rounded bg-[#FACC15] text-[#09080D] text-[11px] font-black"
+                              >
+                                Add
+                              </button>
+                            </form>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                  </div>
-                </div>
-              </div>
+                  )}
+                </section>
+              </>
             )}
-          </>
-        )}
-
-        {/* Modal: Create Tournament */}
-        {isCreatingTournament && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-            <div
-              className="w-full max-w-md rounded-2xl p-6 shadow-2xl"
-              style={{
-                backgroundColor: "var(--theme-surface)",
-                border: "1.5px solid var(--theme-border)",
-              }}
-            >
-              <div
-                className="flex items-center justify-between mb-4 pb-3"
-                style={{ borderBottom: "1px solid var(--theme-border)" }}
-              >
-                <h3 className="text-base font-black font-display">Create New Tournament</h3>
-                <button
-                  type="button"
-                  onClick={() => setIsCreatingTournament(false)}
-                  className="p-1 cursor-pointer"
-                  style={{ color: "var(--theme-text-muted)" }}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateTournament} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold uppercase mb-1">
-                    Tournament Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newTourneyName}
-                    onChange={(e) => setNewTourneyName(e.target.value)}
-                    placeholder="e.g. Twinkle Star Derby Cup 2026"
-                    className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase mb-1">
-                    Tournament Day / Stage
-                  </label>
-                  <input
-                    type="text"
-                    value={newTourneyDay}
-                    onChange={(e) => setNewTourneyDay(e.target.value)}
-                    placeholder="e.g. Day 1, Finals"
-                    className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase mb-1">
-                    Player Limit per Team (1–18)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={18}
-                    value={newMaxPlayersPerTeam}
-                    onChange={(e) =>
-                      setNewMaxPlayersPerTeam(Math.min(18, Math.max(1, Number(e.target.value) || 1)))
-                    }
-                    className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  />
-                  <p className="text-[11px] mt-1" style={{ color: "var(--theme-text-muted)" }}>
-                    Maximum number of players allowed in one team. The hard limit is 18.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase mb-1">Initial Status</label>
-                  <select
-                    value={newTourneyStatus}
-                    onChange={(e) => setNewTourneyStatus(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  >
-                    <option value="Upcoming">Upcoming</option>
-                    <option value="Live">Live</option>
-                    <option value="Completed">Completed</option>
-                  </select>
-                </div>
-
-                <div
-                  className="flex items-center justify-end gap-2 pt-3"
-                  style={{ borderTop: "1px solid var(--theme-border)" }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatingTournament(false)}
-                    className="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-4 py-2 rounded-lg text-xs font-extrabold cursor-pointer"
-                    style={{
-                      backgroundColor: "var(--theme-primary-deep)",
-                      color: "var(--theme-primary-fg)",
-                    }}
-                  >
-                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Create Tournament"}
-                  </button>
-                </div>
-              </form>
-            </div>
           </div>
-        )}
-
-        {/* Modal: Edit Tournament */}
-        {isEditingTournament && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-            <div
-              className="w-full max-w-md rounded-2xl p-6 shadow-2xl"
-              style={{
-                backgroundColor: "var(--theme-surface)",
-                border: "1.5px solid var(--theme-border)",
-              }}
-            >
-              <div
-                className="flex items-center justify-between mb-4 pb-3"
-                style={{ borderBottom: "1px solid var(--theme-border)" }}
-              >
-                <h3 className="text-base font-black font-display">Edit Tournament Information</h3>
-                <button
-                  type="button"
-                  onClick={() => setIsEditingTournament(false)}
-                  className="p-1 cursor-pointer"
-                  style={{ color: "var(--theme-text-muted)" }}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleUpdateTournament} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold uppercase mb-1">Tournament Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={editTourneyName}
-                    onChange={(e) => setEditTourneyName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg text-sm"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase mb-1">
-                    Tournament Day / Stage
-                  </label>
-                  <input
-                    type="text"
-                    value={editTourneyDay}
-                    onChange={(e) => setEditTourneyDay(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg text-sm"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase mb-1">
-                    Player Limit per Team (1–18)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={18}
-                    value={editMaxPlayersPerTeam}
-                    onChange={(e) =>
-                      setEditMaxPlayersPerTeam(Math.min(18, Math.max(1, Number(e.target.value) || 1)))
-                    }
-                    className="w-full px-3 py-2 rounded-lg text-sm"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  />
-                  <p className="text-[11px] mt-1" style={{ color: "var(--theme-text-muted)" }}>
-                    Maximum number of players allowed in one team. The hard limit is 18.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase mb-1">Status</label>
-                  <select
-                    value={editTourneyStatus}
-                    onChange={(e) => setEditTourneyStatus(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg text-sm"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  >
-                    <option value="Upcoming">Upcoming</option>
-                    <option value="Live">Live</option>
-                    <option value="Completed">Completed</option>
-                  </select>
-                </div>
-
-                <div
-                  className="flex items-center justify-end gap-2 pt-3"
-                  style={{ borderTop: "1px solid var(--theme-border)" }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingTournament(false)}
-                    className="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
-                    style={{
-                      backgroundColor: "var(--theme-surface-muted)",
-                      border: "1px solid var(--theme-border)",
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-4 py-2 rounded-lg text-xs font-extrabold cursor-pointer"
-                    style={{
-                      backgroundColor: "var(--theme-primary-deep)",
-                      color: "var(--theme-primary-fg)",
-                    }}
-                  >
-                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save Changes"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-        {/* Modal: Edit Team */}
-        <EditTeamModal
-          team={editingTeam}
-          onClose={() => setEditingTeam(null)}
-          onSaved={async () => {
-            await fetchTournaments();
-            showFeedback("Perubahan tim berhasil disimpan.");
-          }}
-        />
+        </div>
       </div>
+
+      {/* Add / Edit Match Modal */}
+      {matchModalGroupId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+          <form
+            onSubmit={handleSaveMatch}
+            className="w-full max-w-lg rounded-2xl bg-[#12101A] border border-[#2A253D] p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[#2A253D]">
+              <h3 className="text-base font-black font-display text-white">
+                {editingMatch ? `Edit Match #${editingMatch.matchNumber}` : "Add New Match"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMatchModalGroupId(null)}
+                className="text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2">
+                <label className="text-[10px] font-bold uppercase text-zinc-400">Title</label>
+                <input
+                  value={mTitle}
+                  onChange={(e) => setMTitle(e.target.value)}
+                  placeholder="e.g. Finals Race 1"
+                  className="w-full mt-1 px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-zinc-400">Match #</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={mNumber}
+                  onChange={(e) => setMNumber(Number(e.target.value))}
+                  className="w-full mt-1 px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-mono font-bold text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] font-bold uppercase text-zinc-400">Track Name</label>
+                <input
+                  required
+                  value={mTrack}
+                  onChange={(e) => setMTrack(e.target.value)}
+                  placeholder="Tokyo / Nakayama / Kyoto"
+                  className="w-full mt-1 px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-zinc-400">Distance (m)</label>
+                <input
+                  type="number"
+                  min={800}
+                  max={4000}
+                  step={100}
+                  value={mDistance}
+                  onChange={(e) => setMDistance(Number(e.target.value))}
+                  className="w-full mt-1 px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-mono font-bold text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div>
+                <label className="text-[10px] font-bold uppercase text-zinc-400">Category</label>
+                <select
+                  value={mRaceType}
+                  onChange={(e) => setMRaceType(e.target.value)}
+                  className="w-full mt-1 px-2 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                >
+                  {RACE_TYPES.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-zinc-400">Surface</label>
+                <select
+                  value={mSurface}
+                  onChange={(e) => setMSurface(e.target.value)}
+                  className="w-full mt-1 px-2 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                >
+                  {SURFACES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-zinc-400">Weather</label>
+                <select
+                  value={mWeather}
+                  onChange={(e) => setMWeather(e.target.value)}
+                  className="w-full mt-1 px-2 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                >
+                  {WEATHERS.map((w) => (
+                    <option key={w} value={w}>{w}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-zinc-400">Condition</label>
+                <select
+                  value={mCondition}
+                  onChange={(e) => setMCondition(e.target.value)}
+                  className="w-full mt-1 px-2 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+                >
+                  {CONDITIONS.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold uppercase text-zinc-400">Status</label>
+              <select
+                value={mStatus}
+                onChange={(e) => setMStatus(e.target.value)}
+                className="w-full mt-1 px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-white"
+              >
+                {MATCH_STATUSES.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#2A253D]">
+              <button
+                type="button"
+                onClick={() => setMatchModalGroupId(null)}
+                className="px-4 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-xs font-bold text-zinc-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-4 py-2 rounded-lg bg-[#FACC15] text-[#09080D] text-xs font-black inline-flex items-center gap-1.5"
+              >
+                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Save Match
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <EditTeamModal
+        team={editingTeam}
+        onClose={() => setEditingTeam(null)}
+        onSaved={async () => {
+          await refreshTournaments();
+          notify("Tim diperbarui.");
+        }}
+      />
     </AdminShell>
   );
 }

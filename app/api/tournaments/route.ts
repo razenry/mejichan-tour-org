@@ -5,8 +5,36 @@ import { realtimeHub } from "@/lib/events";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const compact = req.nextUrl.searchParams.get("compact") === "1";
+
+    if (compact) {
+      const compactTournaments = await prisma.tournament.findMany({
+        orderBy: { createdAt: "desc" },
+        include: {
+          groups: {
+            orderBy: { order: "asc" },
+            include: {
+              matches: {
+                orderBy: { matchNumber: "asc" },
+              },
+            },
+          },
+          teams: {
+            orderBy: { order: "asc" },
+            include: {
+              members: { orderBy: { order: "asc" }, include: { player: true } },
+            },
+          },
+          overlaySettings: {
+            include: { currentMatch: true },
+          },
+        },
+      });
+      return NextResponse.json({ success: true, data: compactTournaments });
+    }
+
     const rawTournaments = await prisma.tournament.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -92,7 +120,8 @@ export async function POST(req: NextRequest) {
         maxPlayersPerTeam: Math.min(validated.maxPlayersPerTeam ?? 18, 18),
         overlaySettings: {
           create: {
-            overlayMode: "lobby",
+            overlayMode: "idle",
+            overlayThemePreset: "broadcast-dark",
             showRosterPanel: true,
             showEventHeader: true,
             showTournamentHeader: true,

@@ -2,7 +2,6 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { getCanvasDimensions } from "@/lib/overlayLayout";
-import { markOverlayPreviewChecked } from "@/components/admin/SetupChecklist";
 import { PreviewSkeleton } from "@/components/ui/Skeleton";
 
 interface OverlayPreviewFrameProps {
@@ -58,12 +57,6 @@ function OverlayPreviewFrameBase({
   const [scale, setScale] = useState(0.28);
 
   const { width, height } = getCanvasDimensions(canvasPreset);
-
-  useEffect(() => {
-    if (matchId) {
-      markOverlayPreviewChecked(matchId);
-    }
-  }, [matchId, src]);
 
   useEffect(() => {
     const el = containerRef.current;

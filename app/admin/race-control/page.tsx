@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { OverlayPreviewFrame } from "@/components/admin/OverlayPreviewFrame";
 import { useTournaments } from "@/lib/useTournaments";
 import { DashboardSkeleton, ErrorState } from "@/components/ui/Skeleton";
 import type { BigThreeSlot, OperatorWorkflowStatus, PresentationMode, PreRaceBigThreeState } from "@/lib/race-engine/presentation";
@@ -219,8 +220,13 @@ export default function RaceControlPage() {
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionReason, setCorrectionReason] = useState("");
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
+
+  const lastSnapshotTextRef = useRef("");
+  const snapshotInflightRef = useRef(false);
+  const sseHealthyRef = useRef(false);
 
   // Operator auth state
   const [authActor, setAuthActor] = useState<string | null>(null);
@@ -274,17 +280,25 @@ export default function RaceControlPage() {
     }
   }, []);
 
-  const fetchRaceSnapshot = useCallback(async () => {
-    if (!activeTournament) return;
+  const fetchRaceSnapshot = useCallback(async (force = false) => {
+    if (!activeTournament || snapshotInflightRef.current) return;
+    if (!force && typeof document !== "undefined" && document.hidden) return;
+    snapshotInflightRef.current = true;
     const qs = activeMatch ? `?matchId=${encodeURIComponent(activeMatch.id)}` : "";
     try {
       const res = await fetch(`/api/race/${activeTournament.id}${qs}`, { cache: "no-store" });
-      const json = await res.json();
+      if (!res.ok) return;
+      const text = await res.text();
+      if (!force && text === lastSnapshotTextRef.current) return;
+      const json = JSON.parse(text);
       if (json.success) {
+        lastSnapshotTextRef.current = text;
         setSnapshot(json.data);
       }
     } catch {
       // ignore transient error
+    } finally {
+      snapshotInflightRef.current = false;
     }
   }, [activeTournament, activeMatch]);
 
@@ -292,26 +306,67 @@ export default function RaceControlPage() {
     void checkAuth();
   }, [checkAuth]);
 
-  useEffect(() => {
-    void fetchRaceSnapshot();
-    const t = setInterval(() => void fetchRaceSnapshot(), 1500);
-    return () => clearInterval(t);
-  }, [fetchRaceSnapshot]);
-
+  // SSE-driven realtime sync with coalesced refresh + low-overhead safety poll
   useEffect(() => {
     if (!activeTournament) return;
-    const sse = new EventSource(`/api/realtime?tournamentId=${activeTournament.id}`);
-    sse.onmessage = (e) => {
-      try {
-        const parsed = JSON.parse(e.data);
-        if (parsed?.type && parsed.type !== "connected") {
-          void fetchRaceSnapshot();
-        }
-      } catch {
-        // ping
-      }
+    lastSnapshotTextRef.current = "";
+    void fetchRaceSnapshot(true);
+
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        void fetchRaceSnapshot();
+      }, 120);
     };
-    return () => sse.close();
+
+    const onVisibility = () => {
+      if (!document.hidden) scheduleRefresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    let sse: EventSource | null = null;
+    try {
+      sse = new EventSource(`/api/realtime?tournamentId=${activeTournament.id}`);
+      sse.onopen = () => {
+        sseHealthyRef.current = true;
+        scheduleRefresh();
+      };
+      sse.onmessage = (e) => {
+        try {
+          const parsed = JSON.parse(e.data);
+          if (parsed?.type && parsed.type !== "connected") {
+            scheduleRefresh();
+          }
+        } catch {
+          // heartbeat ping
+        }
+      };
+      sse.onerror = () => {
+        sseHealthyRef.current = false;
+      };
+    } catch {
+      sseHealthyRef.current = false;
+    }
+
+    let ticks = 0;
+    const safety = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      ticks += 1;
+      const intervalSec = sseHealthyRef.current ? 15 : 4;
+      if (ticks >= intervalSec) {
+        ticks = 0;
+        void fetchRaceSnapshot();
+      }
+    }, 1000);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (debounce) clearTimeout(debounce);
+      if (sse) sse.close();
+      clearInterval(safety);
+      sseHealthyRef.current = false;
+    };
   }, [activeTournament, fetchRaceSnapshot]);
 
   // Sync scoring rules & Idle config from server when version changes
@@ -532,7 +587,7 @@ export default function RaceControlPage() {
         if (res.status === 401) setAuthActor(null);
       } else {
         setFeedback({ kind: "ok", msg: okMsg });
-        await fetchRaceSnapshot();
+        await fetchRaceSnapshot(true);
         await refreshTournaments();
       }
     } catch {
@@ -656,14 +711,14 @@ export default function RaceControlPage() {
     >
       <div className="max-w-7xl mx-auto space-y-5 pb-16">
         {/* Top Operator Bar */}
-        <div className="rounded-2xl bg-[#12101A] border border-white/10 p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="rounded-2xl bg-[#12101A] border border-[#2A253D] p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <div>
-              <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-400">
+              <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-[#FACC15]">
                 Single-Operator Broadcast Deck
               </div>
               <h1 className="text-2xl font-black font-display text-white">
-                Tournament & Mejichan Control
+                Broadcast & Mejichan Control
               </h1>
             </div>
 
@@ -674,7 +729,7 @@ export default function RaceControlPage() {
                 setSelectedMatchId("");
                 setRoomMatchChoice("");
               }}
-              className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-sm text-white"
+              className="px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-sm font-bold text-white"
             >
               {tournaments.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -689,7 +744,7 @@ export default function RaceControlPage() {
                 setSelectedMatchId(e.target.value);
                 setRoomMatchChoice(e.target.value);
               }}
-              className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-sm text-white"
+              className="px-3 py-2 rounded-lg bg-[#191624] border border-[#2A253D] text-sm font-bold text-white"
             >
               {allMatches.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -772,30 +827,54 @@ export default function RaceControlPage() {
           </form>
         )}
 
-        {/* Contextual Workflow Guidance Strip */}
+        {/* Contextual Workflow Guidance Strip + Inline Live OBS Preview Toggle */}
         {snapshot?.workflow && (
-          <div className="rounded-2xl bg-[#12101A] border border-white/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/30">
-                {snapshot.workflow.stage.replaceAll("_", " ")}
-              </span>
-              <div>
-                <div className="text-sm font-bold text-white">{snapshot.workflow.headline}</div>
-                <div className="text-xs text-zinc-400">{snapshot.workflow.nextActionHint}</div>
+          <div className="rounded-2xl bg-[#12101A] border border-[#2A253D] px-5 py-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider bg-[#FACC15]/15 text-[#FACC15] border border-[#FACC15]/35">
+                  {snapshot.workflow.stage.replaceAll("_", " ")}
+                </span>
+                <div>
+                  <div className="text-sm font-bold text-white">{snapshot.workflow.headline}</div>
+                  <div className="text-xs text-zinc-400">{snapshot.workflow.nextActionHint}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPreviewOpen((v) => !v)}
+                  className={`px-3 py-1.5 rounded-lg font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                    previewOpen
+                      ? "bg-[#FACC15] text-[#09080D] border-[#FACC15]"
+                      : "bg-[#191624] hover:bg-white/10 text-white border-[#2A253D]"
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  {previewOpen ? "Hide Live Preview" : "Live Preview"}
+                </button>
+                <a
+                  href={`/overlay/${activeTournament.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-[#191624] hover:bg-white/10 text-white font-semibold inline-flex items-center gap-1.5 border border-[#2A253D]"
+                >
+                  Open OBS
+                  <ExternalLink className="w-3 h-3 opacity-60" />
+                </a>
               </div>
             </div>
-            <div className="flex items-center gap-2 text-xs">
-              <a
-                href={`/overlay/${activeTournament.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white font-semibold inline-flex items-center gap-1.5 border border-white/10"
-              >
-                <Monitor className="w-3.5 h-3.5 text-amber-300" />
-                Open Master OBS Overlay
-                <ExternalLink className="w-3 h-3 opacity-60" />
-              </a>
-            </div>
+
+            {previewOpen && (
+              <div className="pt-2 border-t border-[#2A253D]">
+                <div className="max-w-3xl mx-auto">
+                  <OverlayPreviewFrame
+                    src={`/overlay/${activeTournament.id}`}
+                    badgeLabel={`LIVE: ${currentMode.toUpperCase()}`}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -878,7 +957,7 @@ export default function RaceControlPage() {
                 Waiting for Mejichan to detect a Room Match. Open Uma Musume with Mejichan and join a room as Spectator.
               </span>
               <button
-                onClick={() => void fetchRaceSnapshot()}
+                onClick={() => void fetchRaceSnapshot(true)}
                 className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-bold text-white inline-flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Refresh

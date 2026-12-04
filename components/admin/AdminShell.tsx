@@ -3,22 +3,15 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ThemeCustomizerModal } from "@/components/admin/ThemeCustomizerModal";
-import { OnboardingModal } from "@/components/admin/OnboardingModal";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
-  LayoutDashboard,
-  Trophy,
-  Swords,
-  Radio,
-  ExternalLink,
-  Sparkles,
-  CheckCircle2,
-  RefreshCw,
-  Eye,
-  Palette,
-  BookOpen,
   Activity,
+  Check,
+  Copy,
+  ExternalLink,
+  Radio,
+  Sparkles,
+  Trophy,
 } from "lucide-react";
 
 interface AdminShellProps {
@@ -44,11 +37,21 @@ interface AdminShellProps {
     distance: number;
   } | null;
   overlayMode?: string;
-  isMatchPublished?: boolean;
-  onPublishMatch?: () => void;
-  publishing?: boolean;
   loading?: boolean;
 }
+
+const MODE_LABELS: Record<string, string> = {
+  idle: "IDLE",
+  lobby: "LOBBY",
+  pre_race_spotlight: "BIG 3 (PRE)",
+  live: "LIVE RACE",
+  result: "RESULT",
+  post_race_spotlight: "TOP 3",
+  standings: "STANDINGS",
+  next_match: "NEXT MATCH",
+  profile: "PROFILE",
+  spotlight: "SPOTLIGHT",
+};
 
 export function AdminShell({
   children,
@@ -56,155 +59,111 @@ export function AdminShell({
   currentGroup,
   currentMatch,
   overlayMode,
-  isMatchPublished,
-  onPublishMatch,
-  publishing,
   loading = false,
 }: AdminShellProps) {
   const pathname = usePathname();
-  const [themeModalOpen, setThemeModalOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [copiedMaster, setCopiedMaster] = useState(false);
 
   const navItems = [
     {
-      label: "Dashboard",
-      href: "/admin/dashboard",
-      icon: LayoutDashboard,
-      active: pathname === "/admin/dashboard",
-    },
-    {
-      label: "Tournaments",
-      href: "/admin/tournaments",
-      icon: Trophy,
-      active: pathname.startsWith("/admin/tournaments"),
-    },
-    {
-      label: "Match Control",
-      href: "/admin/matches",
-      icon: Swords,
-      active: pathname.startsWith("/admin/matches"),
-    },
-    {
-      label: "Race Control",
+      label: "Broadcast Control",
+      hint: "Mejichan, scenes & results",
       href: "/admin/race-control",
       icon: Activity,
       active: pathname.startsWith("/admin/race-control"),
     },
     {
-      label: "Profiles & Spotlight",
-      href: "/admin/spotlight",
-      icon: Sparkles,
-      active: pathname.startsWith("/admin/spotlight"),
-    },
-    {
-      label: "Overlay Control",
+      label: "OBS Overlays",
+      hint: "Preview, URLs & layout",
       href: "/admin/overlay",
       icon: Radio,
       active: pathname.startsWith("/admin/overlay"),
     },
+    {
+      label: "Tournament Setup",
+      hint: "Events, tracks & teams",
+      href: "/admin/tournaments",
+      icon: Trophy,
+      active: pathname.startsWith("/admin/tournaments"),
+    },
   ];
 
+  const copyMasterUrl = () => {
+    if (!tournament || typeof window === "undefined") return;
+    navigator.clipboard.writeText(`${window.location.origin}/overlay/${tournament.id}`);
+    setCopiedMaster(true);
+    setTimeout(() => setCopiedMaster(false), 2000);
+  };
+
+  const formattedMode = overlayMode
+    ? (MODE_LABELS[overlayMode] ?? overlayMode.toUpperCase())
+    : "IDLE";
+
   return (
-    <div
-      className="min-h-screen flex transition-colors"
-      style={{
-        backgroundColor: "var(--theme-bg)",
-        color: "var(--theme-text)",
-      }}
-    >
+    <div className="min-h-screen flex bg-[#09080D] text-white">
       {/* Persistent Left Sidebar */}
-      <aside
-        className="w-60 flex flex-col flex-shrink-0 fixed inset-y-0 left-0 z-30"
-        style={{
-          backgroundColor: "var(--theme-surface)",
-          borderRight: "1px solid var(--theme-border)",
-        }}
-      >
+      <aside className="w-60 flex flex-col shrink-0 fixed inset-y-0 left-0 z-30 bg-[#12101A] border-r border-[#2A253D]">
         {/* Brand */}
-        <div
-          className="h-14 px-4 flex items-center gap-2.5"
-          style={{ borderBottom: "1px solid var(--theme-border)" }}
-        >
-          <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: "var(--theme-primary-deep)",
-              color: "var(--theme-primary-fg)",
-            }}
-          >
+        <div className="h-14 px-4 flex items-center gap-2.5 border-b border-[#2A253D]">
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#FACC15] text-[#09080D] shadow-md shadow-amber-400/20">
             <Sparkles className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <span className="font-black text-sm tracking-tight font-display block leading-none">
-              UMA CONTROL
+            <span className="font-black text-sm tracking-tight font-display block leading-none text-white">
+              MEJICHAN STUDIO
             </span>
-            <span
-              className="text-[10px] tracking-wider uppercase font-semibold block mt-0.5"
-              style={{ color: "var(--theme-text-muted)" }}
-            >
-              Tournament Studio
+            <span className="text-[10px] tracking-widest uppercase font-bold block mt-0.5 text-[#FACC15]/80">
+              OBS Overlay Control
             </span>
           </div>
         </div>
 
-        {/* Sidebar Nav */}
-        <nav className="flex-1 px-3 py-4 space-y-1">
+        {/* Focused 3-Item Sidebar Navigation */}
+        <nav className="flex-1 px-3 py-4 space-y-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold transition-colors"
-                style={
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all ${
                   item.active
-                    ? {
-                        backgroundColor: "var(--theme-secondary)",
-                        color: "var(--theme-primary-deep)",
-                        border: "1px solid var(--theme-primary)",
-                      }
-                    : {
-                        color: "var(--theme-text-muted)",
-                        border: "1px solid transparent",
-                      }
-                }
+                    ? "bg-[#1E192E] text-[#FACC15] border border-[#FACC15]/50 shadow-sm shadow-amber-400/10"
+                    : "text-zinc-400 border border-transparent hover:bg-white/[0.04] hover:text-white"
+                }`}
               >
-                <Icon className="w-4 h-4 flex-shrink-0" />
-                <span>{item.label}</span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold leading-tight truncate">
+                    {item.label}
+                  </div>
+                  <div
+                    className={`text-[10px] truncate mt-0.5 ${
+                      item.active ? "text-amber-200/75" : "text-zinc-500"
+                    }`}
+                  >
+                    {item.hint}
+                  </div>
+                </div>
               </Link>
             );
           })}
         </nav>
 
-        {/* Bottom OBS Status / Links Widget */}
-        <div
-          className="p-3 space-y-2"
-          style={{
-            borderTop: "1px solid var(--theme-border)",
-            backgroundColor: "var(--theme-surface-muted)",
-          }}
-        >
+        {/* Bottom OBS Quick-Access Card */}
+        <div className="p-3 space-y-2 border-t border-[#2A253D] bg-[#161321]">
           <div className="flex items-center justify-between text-[11px]">
-            <span
-              className="font-bold uppercase tracking-wider"
-              style={{ color: "var(--theme-text-muted)" }}
-            >
-              Live Broadcast
+            <span className="font-bold uppercase tracking-wider text-zinc-400">
+              Active Scene
             </span>
             <div className="flex items-center gap-1.5">
               {loading ? (
                 <Skeleton className="h-3.5 w-14" />
               ) : (
                 <>
-                  <span
-                    className="w-2 h-2 rounded-full animate-pulse"
-                    style={{ backgroundColor: "var(--theme-primary-deep)" }}
-                  />
-                  <span
-                    className="text-[10px] font-mono font-extrabold uppercase"
-                    style={{ color: "var(--theme-primary-deep)" }}
-                  >
-                    {overlayMode || "LOBBY"}
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="text-[10px] font-mono font-extrabold text-[#FACC15]">
+                    {formattedMode}
                   </span>
                 </>
               )}
@@ -218,37 +177,25 @@ export function AdminShell({
             </div>
           ) : tournament ? (
             <div className="space-y-1.5">
-              <Link
-                href="/admin/overlay"
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-bold transition-colors"
-                style={{
-                  backgroundColor: "var(--theme-surface)",
-                  border: "1px solid var(--theme-border)",
-                  color: "var(--theme-primary-deep)",
-                }}
+              <button
+                type="button"
+                onClick={copyMasterUrl}
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-extrabold bg-[#FACC15] hover:bg-[#FDE047] text-[#09080D] transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-1.5">
-                  <Radio className="w-3.5 h-3.5" />
-                  <span>Overlay Hub</span>
+                  {copiedMaster ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedMaster ? "URL Copied!" : "Copy Master OBS URL"}</span>
                 </span>
-                <span className="text-[10px]" style={{ color: "var(--theme-text-muted)" }}>
-                  8 Sources
-                </span>
-              </Link>
+              </button>
 
               <a
                 href={`/overlay/${tournament.id}`}
                 target="_blank"
                 rel="noreferrer"
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors"
-                style={{
-                  backgroundColor: "var(--theme-surface)",
-                  border: "1px solid var(--theme-border)",
-                  color: "var(--theme-text)",
-                }}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#12101A] hover:bg-white/[0.06] border border-[#2A253D] text-zinc-200 transition-colors"
               >
-                <span>Open OBS Overlay</span>
-                <ExternalLink className="w-3 h-3" style={{ color: "var(--theme-text-muted)" }} />
+                <span>Open Overlay Preview</span>
+                <ExternalLink className="w-3 h-3 text-zinc-400" />
               </a>
             </div>
           ) : null}
@@ -258,57 +205,41 @@ export function AdminShell({
       {/* Main Wrapper */}
       <div className="flex-1 flex flex-col pl-60 min-w-0">
         {/* Persistent Top Header */}
-        <header
-          className="h-14 sticky top-0 z-20 px-6 flex items-center justify-between gap-4"
-          style={{
-            backgroundColor: "var(--theme-surface)",
-            borderBottom: "1px solid var(--theme-border)",
-          }}
-        >
-          {/* Left: Tournament / Group / Match Status */}
+        <header className="h-14 sticky top-0 z-20 px-6 flex items-center justify-between gap-4 bg-[#12101A]/95 backdrop-blur border-b border-[#2A253D]">
+          {/* Left: Tournament / Match Context */}
           <div className="flex items-center gap-2 min-w-0">
             {loading ? (
               <div className="flex items-center gap-2" role="status" aria-busy="true">
                 <Skeleton className="h-4 w-36" />
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-4 w-28" />
               </div>
             ) : tournament ? (
               <div className="flex items-center gap-2 text-xs min-w-0">
-                <span className="font-extrabold font-display truncate">{tournament.name}</span>
-
-                <span style={{ color: "var(--theme-border)" }}>•</span>
-                <span
-                  className="font-semibold truncate"
-                  style={{ color: "var(--theme-text-muted)" }}
-                >
-                  {currentGroup?.name || "Group A"}
+                <span className="font-black font-display truncate text-white">
+                  {tournament.name}
                 </span>
+
+                {currentGroup && (
+                  <>
+                    <span className="text-[#2A253D]">•</span>
+                    <span className="font-semibold truncate text-zinc-400">
+                      {currentGroup.name}
+                    </span>
+                  </>
+                )}
 
                 {currentMatch && (
                   <>
-                    <span style={{ color: "var(--theme-border)" }}>•</span>
-                    <span
-                      className="font-mono font-bold truncate"
-                      style={{ color: "var(--theme-primary-deep)" }}
-                    >
-                      Match {currentMatch.matchNumber} ({currentMatch.raceType}{" "}
-                      {currentMatch.distance}m)
+                    <span className="text-[#2A253D]">•</span>
+                    <span className="font-mono font-bold truncate text-[#FACC15]">
+                      M{currentMatch.matchNumber} ({currentMatch.trackName} {currentMatch.distance}m)
                     </span>
                     <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0"
-                      style={
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0 ${
                         currentMatch.status === "Live"
-                          ? {
-                              backgroundColor: "var(--theme-coral)",
-                              color: "#FFFFFF",
-                            }
-                          : {
-                              backgroundColor: "var(--theme-surface-muted)",
-                              color: "var(--theme-text-muted)",
-                              border: "1px solid var(--theme-border)",
-                            }
-                      }
+                          ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                          : "bg-[#191624] text-zinc-400 border border-[#2A253D]"
+                      }`}
                     >
                       {currentMatch.status}
                     </span>
@@ -316,104 +247,38 @@ export function AdminShell({
                 )}
               </div>
             ) : (
-              <span className="text-xs" style={{ color: "var(--theme-text-muted)" }}>
-                No active tournament selected
-              </span>
+              <span className="text-xs text-zinc-400">No active tournament yet</span>
             )}
           </div>
 
-          {/* Right Header Actions */}
+          {/* Right Header Quick Actions */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setGuideOpen(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
-              style={{
-                backgroundColor: "var(--theme-surface-muted)",
-                border: "1px solid var(--theme-border)",
-                color: "var(--theme-text)",
-              }}
-              title="Open Organizer Quick-Start Guide"
-            >
-              <BookOpen className="w-3.5 h-3.5" style={{ color: "var(--theme-primary-deep)" }} />
-              <span>Guide</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setThemeModalOpen(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
-              style={{
-                backgroundColor: "var(--theme-surface-muted)",
-                border: "1px solid var(--theme-border)",
-                color: "var(--theme-text)",
-              }}
-              title="Customize Admin Dashboard Theme"
-            >
-              <Palette className="w-3.5 h-3.5" style={{ color: "var(--theme-primary-deep)" }} />
-              <span>Theme</span>
-            </button>
-
-            {onPublishMatch && (
-              <button
-                type="button"
-                onClick={onPublishMatch}
-                disabled={publishing || isMatchPublished}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer disabled:cursor-default"
-                style={
-                  isMatchPublished
-                    ? {
-                        backgroundColor: "var(--theme-secondary)",
-                        color: "var(--theme-primary-deep)",
-                        border: "1px solid var(--theme-primary)",
-                      }
-                    : {
-                        backgroundColor: "var(--theme-primary-deep)",
-                        color: "var(--theme-primary-fg)",
-                      }
-                }
-              >
-                {publishing ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : isMatchPublished ? (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                ) : (
-                  <Radio className="w-3.5 h-3.5" />
-                )}
-                <span>{isMatchPublished ? "Live on OBS" : "Publish Match"}</span>
-              </button>
+            {tournament && (
+              <>
+                <Link
+                  href="/admin/overlay"
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-[#191624] hover:bg-white/[0.08] border border-[#2A253D] text-zinc-200 transition-colors"
+                >
+                  <Radio className="w-3.5 h-3.5 text-[#FACC15]" />
+                  <span>OBS Sources</span>
+                </Link>
+                <a
+                  href={`/overlay/${tournament.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 bg-[#FACC15]/15 hover:bg-[#FACC15]/25 border border-[#FACC15]/40 text-[#FACC15] transition-colors"
+                >
+                  <span>Live Overlay</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </>
             )}
-
-            <Link
-              href="/admin/overlay"
-              className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
-              style={{
-                backgroundColor: "var(--theme-surface)",
-                border: "1px solid var(--theme-border)",
-                color: "var(--theme-text)",
-              }}
-            >
-              <Eye className="w-3.5 h-3.5" style={{ color: "var(--theme-primary-deep)" }} />
-              <span>Preview Overlay</span>
-            </Link>
           </div>
         </header>
 
         {/* Page Content */}
         <div className="flex-1 p-6">{children}</div>
       </div>
-
-      {/* Theme Customizer Modal */}
-      <ThemeCustomizerModal
-        isOpen={themeModalOpen}
-        onClose={() => setThemeModalOpen(false)}
-      />
-
-      {/* First-Time & Re-openable Onboarding Modal */}
-      <OnboardingModal
-        forceOpen={guideOpen}
-        onClose={() => setGuideOpen(false)}
-      />
     </div>
   );
 }
