@@ -15,6 +15,14 @@ import {
   resolveUmaImageUrls,
 } from "@/lib/umaImages";
 import { resolveThemeTokens } from "@/lib/themes";
+import {
+  analyzeContenders,
+  buildBigThreeOrder,
+  computeTotalStats,
+  decodeAptitudeGrade,
+  resolveUmaRankGrade,
+  sortUmaSkills,
+} from "@/lib/umaAnalysis";
 import type { OverlayData } from "@/lib/useOverlayRealtime";
 
 const source = { kind: "hachimi-plugin" as const, version: "mejichan-0.1.0", simulated: false };
@@ -540,5 +548,124 @@ describe("Unified Broadcast Dark Theme, Uma Artwork & Mejichan Overlay Roster Ex
     } as unknown as OverlayData;
     const otherResult = extractMatchParticipants(otherMatchData);
     expect(otherResult.participants).toHaveLength(0);
+  });
+
+  it("analyzes contenders by Rating/Stats, sorts Unique & Gold skills first, and orders Big Three #3 -> #1", () => {
+    expect(decodeAptitudeGrade(8)?.grade).toBe("S");
+    expect(decodeAptitudeGrade(7)?.grade).toBe("A");
+    expect(decodeAptitudeGrade(1)?.grade).toBe("G");
+    expect(resolveUmaRankGrade(24500, null)?.label).toBe("UF1");
+    expect(resolveUmaRankGrade(14500, null)?.label).toBe("S");
+
+    const sortedSkills = sortUmaSkills([
+      { skillId: 200011, rarity: 1, tier: "normal", name: "Corner Recovery" },
+      { skillId: 900011, rarity: 1, tier: "inherited", name: "Inherited Unique" },
+      { skillId: 200012, rarity: 2, tier: "gold", name: "Swinging Maestro" },
+      { skillId: 100011, rarity: 3, tier: "unique", name: "Shooting Star" },
+      { skillId: 106801, rarity: 6, tier: "evolved", name: "Evolved Pace" },
+    ]);
+    expect(sortedSkills.map((s) => s.tier)).toEqual([
+      "unique",
+      "evolved",
+      "gold",
+      "inherited",
+      "normal",
+    ]);
+
+    const pool = [
+      {
+        id: "u1",
+        rankScore: 18500,
+        stats: { speed: 1200, stamina: 900, power: 1000, guts: 500, wiz: 700 },
+        skills: [{ skillId: 1, rarity: 1, tier: "normal" as const }],
+      },
+      {
+        id: "u2",
+        rankScore: 21200,
+        stats: { speed: 1100, stamina: 850, power: 950, guts: 500, wiz: 750 },
+        skills: [{ skillId: 2, rarity: 3, tier: "unique" as const }],
+      },
+      {
+        id: "u3",
+        rankScore: 19600,
+        stats: { speed: 1400, stamina: 1200, power: 1300, guts: 800, wiz: 1000 },
+        skills: [{ skillId: 3, rarity: 2, tier: "gold" as const }],
+      },
+    ];
+
+    const byRating = analyzeContenders(pool, "rating");
+    expect(byRating.map((r) => r.item.id)).toEqual(["u2", "u3", "u1"]);
+    expect(computeTotalStats(pool[2].stats)).toBe(5700);
+
+    const byStats = analyzeContenders(pool, "total_stats");
+    expect(byStats.map((r) => r.item.id)).toEqual(["u3", "u1", "u2"]);
+
+    const bigThreeSlots = byRating.slice(0, 3).map((r, idx) => ({
+      slot: (idx + 1) as 1 | 2 | 3,
+      id: r.item.id,
+    }));
+    expect(buildBigThreeOrder(bigThreeSlots).map((s) => s.slot)).toEqual([3, 2, 1]);
+  });
+
+  it("parses Mejichan room_detected payloads carrying trainedCharas aptitudes, skills, and rank", () => {
+    const parsed = parseTelemetry({
+      schemaVersion: TELEMETRY_SCHEMA_VERSION,
+      source,
+      sessionId: "mejichan-full",
+      seq: 5,
+      sentAtMs: 5000,
+      type: "room_detected",
+      room: makeRoom({
+        participants: [
+          {
+            viewerId: 100001,
+            name: "Trainer Alpha",
+            joinType: 1,
+            isSpectator: false,
+            trainedCharas: [
+              {
+                trainedCharaId: 777,
+                cardId: 106801,
+                name: "Kitasan Black",
+                runningStyle: 1,
+                rankScore: 22400,
+                rank: 24,
+                speed: 1450,
+                stamina: 1100,
+                power: 1200,
+                guts: 750,
+                wiz: 980,
+                aptitudes: {
+                  turf: 8,
+                  dirt: 2,
+                  sprint: 3,
+                  mile: 6,
+                  medium: 8,
+                  long: 7,
+                  front: 8,
+                  pace: 7,
+                  late: 4,
+                  end: 2,
+                },
+                skills: [
+                  { skillId: 106801, level: 5, rarity: 3, kind: "unique", name: "Winning Shout" },
+                  { skillId: 201601, level: 1, rarity: 2, kind: "gold", name: "Professor of Curvature" },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok && parsed.message.type === "room_detected") {
+      const tc = parsed.message.room.participants[0].trainedCharas[0];
+      expect(tc.rank).toBe(24);
+      expect(tc.aptitudes?.turf).toBe(8);
+      expect(tc.aptitudes?.front).toBe(8);
+      expect(tc.skills).toHaveLength(2);
+      expect(tc.skills?.[0].kind).toBe("unique");
+    }
   });
 });

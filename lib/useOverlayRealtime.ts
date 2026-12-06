@@ -247,6 +247,16 @@ export interface OverlayData {
   officialResult?: OfficialResult | null;
   nextMatch?: NextMatchSummaryDTO | null;
   standingsPreview?: StandingsPreviewItemDTO[];
+  scoringRules?: {
+    version?: number;
+    pointsByRank: number[];
+    defaultPoints: number;
+    dnfPoints?: number;
+    dqPoints?: number;
+  };
+  focusedUmaKey?: string | null;
+  focusedResultRank?: number | null;
+  bigThreeRevealStep?: number | null;
   focusedCharacterId: string | null;
   focusedPlayerId: string | null;
   showRosterPanel: boolean;
@@ -585,7 +595,11 @@ export function useOverlayRealtime(tournamentId: string) {
                     liveRace: {
                       ...prev.liveRace,
                       status: event.payload.status ?? prev.liveRace.status,
+                      courseDistance: event.payload.courseDistance ?? prev.liveRace.courseDistance,
                       standings: event.payload.standings,
+                      runners: Array.isArray(event.payload.runners)
+                        ? event.payload.runners
+                        : prev.liveRace.runners,
                     },
                   }
                 : prev,

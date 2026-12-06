@@ -7,7 +7,7 @@ import { realtimeHub } from "@/lib/events";
 import { raceSessionStore } from "@/lib/race-engine/sessionStore";
 import { liveStandings } from "@/lib/race-engine/state";
 import { getLatestOfficialResult } from "@/lib/race-engine/repository";
-import { computeStandings, type OfficialResult } from "@/lib/race-engine/results";
+import { computeStandings, normalizeScoringRules, type OfficialResult } from "@/lib/race-engine/results";
 import type { RoomParticipant } from "@/lib/telemetry/schema";
 
 export const dynamic = "force-dynamic";
@@ -306,6 +306,8 @@ export async function GET(
       })),
     };
 
+    const scoringRules = normalizeScoringRules(overlaySettings.tournament.scoringRules);
+
     return NextResponse.json({
       success: true,
       data: {
@@ -318,6 +320,7 @@ export async function GET(
         officialResult,
         nextMatch,
         standingsPreview,
+        scoringRules,
       },
     });
   } catch (error) {

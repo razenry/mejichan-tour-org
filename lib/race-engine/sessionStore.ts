@@ -122,7 +122,19 @@ class RaceSessionStore {
     } else if (isFrame && nowMs - rt.lastFrameBroadcastAtMs >= FRAME_BROADCAST_INTERVAL_MS) {
       realtimeHub.broadcast(tournamentId, "race_frame", {
         status: nextState.status,
+        courseDistance: nextState.courseDistance,
         standings: liveStandings(nextState),
+        runners: Object.values(nextState.runners).map((r) => ({
+          gate: r.identity.gate,
+          charaName: r.identity.charaName,
+          trainerName: r.identity.trainerName ?? null,
+          charaId: r.identity.charaId ?? null,
+          curOrder: r.frame?.curOrder ?? null,
+          distance: r.frame?.distance ?? null,
+          phase: r.frame?.phase ?? null,
+          finished: r.finished,
+          finishOrder: r.finishOrder,
+        })),
         lastMessageAtMs: nextState.lastMessageAtMs,
       });
       rt.lastFrameBroadcastAtMs = nowMs;

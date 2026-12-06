@@ -173,12 +173,56 @@ export const BigThreeSlotSchema = z.object({
   charaId: z.number().int().optional().nullable(),
   cardId: z.number().int().optional().nullable(),
   participantId: z.string().optional().nullable(),
+  rankScore: z.number().int().optional().nullable(),
+  rank: z.number().int().optional().nullable(),
+  totalStats: z.number().int().optional().nullable(),
+  stats: z
+    .object({
+      speed: z.number().int().optional().nullable(),
+      stamina: z.number().int().optional().nullable(),
+      power: z.number().int().optional().nullable(),
+      guts: z.number().int().optional().nullable(),
+      wiz: z.number().int().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
+  aptitudes: z
+    .object({
+      turf: z.number().int().optional().nullable(),
+      dirt: z.number().int().optional().nullable(),
+      sprint: z.number().int().optional().nullable(),
+      mile: z.number().int().optional().nullable(),
+      medium: z.number().int().optional().nullable(),
+      long: z.number().int().optional().nullable(),
+      front: z.number().int().optional().nullable(),
+      pace: z.number().int().optional().nullable(),
+      late: z.number().int().optional().nullable(),
+      end: z.number().int().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
+  skills: z
+    .array(
+      z.object({
+        skillId: z.number().int().positive(),
+        level: z.number().int().optional().nullable(),
+        name: z.string().max(120).optional().nullable(),
+        rarity: z.number().int().optional().nullable(),
+        kind: z.string().max(32).optional().nullable(),
+        iconId: z.number().int().optional().nullable(),
+      })
+    )
+    .max(64)
+    .optional(),
+  analysisReason: z.string().max(160).optional().nullable(),
 });
 
 export const PreRaceBigThreeSchema = z.object({
   matchId: z.string().optional().nullable(),
   roomId: z.string().optional().nullable(),
-  selectionMethod: z.enum(["manual", "random", "seeded"]).default("manual"),
+  selectionMethod: z
+    .enum(["manual", "random", "seeded", "rating", "stats", "balanced"])
+    .default("manual"),
   selectedAt: z.string(),
   confirmedBy: z.string().min(1).max(64),
   entries: z.array(BigThreeSlotSchema).min(1).max(3),
@@ -215,6 +259,9 @@ export const OverlaySettingsUpdateSchema = z.object({
   idleShowStandings: z.boolean().optional(),
   focusedCharacterId: z.string().optional().nullable(),
   focusedPlayerId: z.string().optional().nullable(),
+  focusedUmaKey: z.string().max(160).optional().nullable(),
+  focusedResultRank: z.number().int().min(1).max(18).optional().nullable(),
+  bigThreeRevealStep: z.number().int().min(0).max(3).optional().nullable(),
   showRosterPanel: z.boolean().optional(),
   showEventHeader: z.boolean().optional(),
   showTournamentHeader: z.boolean().optional(),

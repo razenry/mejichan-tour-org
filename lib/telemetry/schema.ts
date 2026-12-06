@@ -14,7 +14,7 @@ import { z } from "zod";
 export const TELEMETRY_SCHEMA_VERSION = 1 as const;
 
 export const MAX_RUNNERS = 18;
-export const MAX_MESSAGE_BYTES = 128 * 1024;
+export const MAX_MESSAGE_BYTES = 512 * 1024;
 
 const gate = z.number().int().min(1).max(MAX_RUNNERS);
 const shortText = z.string().trim().min(1).max(80);
@@ -22,6 +22,31 @@ const finiteNumber = z.number().finite();
 
 export const RacePhaseSchema = z.enum(["start", "middle", "end", "last"]);
 export type RacePhase = z.infer<typeof RacePhaseSchema>;
+
+export const RoomTrainedCharaAptitudesSchema = z.object({
+  turf: z.number().int().nullable().optional(),
+  dirt: z.number().int().nullable().optional(),
+  sprint: z.number().int().nullable().optional(),
+  mile: z.number().int().nullable().optional(),
+  medium: z.number().int().nullable().optional(),
+  long: z.number().int().nullable().optional(),
+  front: z.number().int().nullable().optional(),
+  pace: z.number().int().nullable().optional(),
+  late: z.number().int().nullable().optional(),
+  end: z.number().int().nullable().optional(),
+});
+export type RoomTrainedCharaAptitudes = z.infer<typeof RoomTrainedCharaAptitudesSchema>;
+
+export const RoomTrainedCharaSkillSchema = z.object({
+  skillId: z.number().int().positive(),
+  level: z.number().int().nullable().optional(),
+  name: z.string().max(120).nullable().optional(),
+  rarity: z.number().int().nullable().optional(),
+  kind: z.string().max(32).nullable().optional(),
+  tier: z.string().max(32).nullable().optional(),
+  iconId: z.number().int().nullable().optional(),
+});
+export type RoomTrainedCharaSkill = z.infer<typeof RoomTrainedCharaSkillSchema>;
 
 export const RoomTrainedCharaSchema = z.object({
   trainedCharaId: z.number().int().nullable().optional(),
@@ -33,10 +58,13 @@ export const RoomTrainedCharaSchema = z.object({
   power: z.number().int().nullable().optional(),
   guts: z.number().int().nullable().optional(),
   wiz: z.number().int().nullable().optional(),
+  rank: z.number().int().nullable().optional(),
   rankScore: z.number().int().nullable().optional(),
   rarity: z.number().int().nullable().optional(),
   joinType: z.number().int().nullable().optional(),
   memberId: z.number().int().nullable().optional(),
+  aptitudes: RoomTrainedCharaAptitudesSchema.nullable().optional(),
+  skills: z.array(RoomTrainedCharaSkillSchema).max(64).optional(),
 });
 export type RoomTrainedChara = z.infer<typeof RoomTrainedCharaSchema>;
 

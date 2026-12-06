@@ -10,6 +10,9 @@ import {
   type ResultOrigin,
   type ScoringRules,
 } from "@/lib/race-engine/results";
+import type { RoomParticipant } from "@/lib/telemetry/schema";
+import { getTrainerFallbackColor, resolveUmaImageUrls } from "@/lib/umaImages";
+import { normalizeRunningStyle } from "@/lib/overlayLayout";
 
 /**
  * Transactional persistence for official match results and auditable corrections.
@@ -228,5 +231,183 @@ export async function correctOfficialResultInDb(input: {
 
     await syncLegacyMatchResults(tx, input.matchId, result.placements);
     return { ok: true as const, result: toDomainResult(created), correction };
+  });
+}
+
+function stableHashCharaId(input: string): number {
+  let h = 0;
+  for (let i = 0; i < input.length; i++) {
+    h = (Math.imul(31, h) + input.charCodeAt(i)) | 0;
+  }
+  return 90_000_000 + (Math.abs(h) % 9_000_000);
+}
+
+/**
+ * Materializes a confirmed Mejichan room roster into MatchParticipant / MemberUma / Team / Player rows
+ * inside a single Prisma transaction so official match result confirmation & tournament standings
+ * calculate accurate points cleanly (handling 1 trainer with multiple Umas without unique collision).
+ */
+export async function syncRoomRosterToMatchParticipants(input: {
+  tournamentId: string;
+  matchId: string;
+  participants: RoomParticipant[];
+}): Promise<{ syncedCount: number; participantIds: string[] }> {
+  const racers = input.participants.filter((p) => !p.isSpectator);
+  if (racers.length === 0) {
+    return { syncedCount: 0, participantIds: [] };
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const existingOfficial = await tx.officialMatchResult.findFirst({
+      where: { matchId: input.matchId },
+      select: { id: true },
+    });
+
+    const tournamentTeams = await tx.team.findMany({
+      where: { tournamentId: input.tournamentId },
+      orderBy: { order: "asc" },
+    });
+    const teamByName = new Map(
+      tournamentTeams.map((t) => [t.name.trim().toLowerCase(), t]),
+    );
+
+    const activeParticipantIds: string[] = [];
+    let globalOrder = 0;
+
+    for (let tIdx = 0; tIdx < racers.length; tIdx++) {
+      const trainer = racers[tIdx];
+      const cleanTrainer = trainer.name.trim() || `Trainer ${tIdx + 1}`;
+      const trainerKey = cleanTrainer.toLowerCase();
+
+      let team = teamByName.get(trainerKey);
+      if (!team) {
+        team = await tx.team.create({
+          data: {
+            tournamentId: input.tournamentId,
+            name: cleanTrainer,
+            shortName: cleanTrainer.replace(/\s+/g, "").slice(0, 6).toUpperCase() || null,
+            color: getTrainerFallbackColor(tIdx),
+            order: tournamentTeams.length + tIdx + 1,
+          },
+        });
+        teamByName.set(trainerKey, team);
+      }
+
+      await tx.matchTeam.upsert({
+        where: { matchId_teamId: { matchId: input.matchId, teamId: team.id } },
+        update: { order: team.order },
+        create: { matchId: input.matchId, teamId: team.id, order: team.order },
+      });
+
+      const charas =
+        trainer.trainedCharas.length > 0
+          ? trainer.trainedCharas
+          : [
+              {
+                trainedCharaId: null,
+                cardId: trainer.leaderCharaDressId ?? null,
+                name: "Uma Pending",
+                runningStyle: null,
+                skills: [],
+              },
+            ];
+
+      for (let uIdx = 0; uIdx < charas.length; uIdx++) {
+        const tc = charas[uIdx];
+        globalOrder += 1;
+        const unitKey = tc.trainedCharaId ?? tc.cardId ?? uIdx;
+        const playerKey = `mejichan:${trainer.viewerId}:${unitKey}`;
+
+        const player = await tx.player.upsert({
+          where: { playerKey },
+          update: { name: cleanTrainer },
+          create: { playerKey, name: cleanTrainer },
+        });
+
+        await tx.teamMember.upsert({
+          where: { teamId_playerId: { teamId: team.id, playerId: player.id } },
+          update: { order: globalOrder },
+          create: { teamId: team.id, playerId: player.id, order: globalOrder },
+        });
+
+        const mp = await tx.matchParticipant.upsert({
+          where: { matchId_playerId: { matchId: input.matchId, playerId: player.id } },
+          update: {
+            teamId: team.id,
+            order: globalOrder,
+            status: "active",
+          },
+          create: {
+            matchId: input.matchId,
+            teamId: team.id,
+            playerId: player.id,
+            order: globalOrder,
+            status: "active",
+          },
+        });
+        activeParticipantIds.push(mp.id);
+
+        const charaName =
+          tc.name?.trim() || (tc.cardId ? `Uma #${tc.cardId}` : "Unknown Uma");
+        const derivedCharaId =
+          tc.cardId != null && tc.cardId > 0
+            ? tc.cardId >= 100000
+              ? Math.floor(tc.cardId / 100)
+              : tc.cardId
+            : trainer.leaderCharaId && trainer.leaderCharaId > 0
+            ? trainer.leaderCharaId
+            : stableHashCharaId(charaName);
+
+        let character = await tx.umaCharacter.findFirst({
+          where: { OR: [{ charaId: derivedCharaId }, { gameId: derivedCharaId }] },
+        });
+        if (!character) {
+          const art = resolveUmaImageUrls({ cardId: tc.cardId ?? null, charaId: derivedCharaId });
+          character = await tx.umaCharacter.create({
+            data: {
+              charaId: derivedCharaId,
+              gameId: derivedCharaId < 90_000_000 ? derivedCharaId : null,
+              nameEn: charaName,
+              nameJp: charaName,
+              thumbImg: art.portraitUrl || "/placeholder-uma.png",
+              detailImg: art.standeeUrl || art.portraitUrl || null,
+              source: "mejichan",
+            },
+          });
+        }
+
+        const styleCode = normalizeRunningStyle(tc.runningStyle)?.code ?? null;
+        await tx.memberUma.upsert({
+          where: { participantId: mp.id },
+          update: {
+            characterId: character.id,
+            runningStyle: styleCode,
+            selectionOrder: globalOrder,
+          },
+          create: {
+            matchId: input.matchId,
+            participantId: mp.id,
+            playerId: player.id,
+            characterId: character.id,
+            runningStyle: styleCode,
+            selectionOrder: globalOrder,
+          },
+        });
+      }
+    }
+
+    // Withdraw stale manual/unmatched active participants if match has no official result yet
+    if (!existingOfficial && activeParticipantIds.length > 0) {
+      await tx.matchParticipant.updateMany({
+        where: {
+          matchId: input.matchId,
+          status: "active",
+          id: { notIn: activeParticipantIds },
+        },
+        data: { status: "withdrawn" },
+      });
+    }
+
+    return { syncedCount: activeParticipantIds.length, participantIds: activeParticipantIds };
   });
 }

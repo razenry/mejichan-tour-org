@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { confirmOfficialResultInDb, getLatestOfficialResult } from "@/lib/race-engine/repository";
+import { confirmOfficialResultInDb, getLatestOfficialResult, syncRoomRosterToMatchParticipants } from "@/lib/race-engine/repository";
 import { raceSessionStore } from "@/lib/race-engine/sessionStore";
 import { TELEMETRY_SCHEMA_VERSION } from "@/lib/telemetry/schema";
 
@@ -191,5 +191,69 @@ describe("PostgreSQL Integration — Versioned Scoring Rules & RoomSession Locki
     expect(dbRoom?.rosterLockedAt).not.toBeNull();
     expect(Array.isArray(dbRoom?.lockedRaceRoster)).toBe(true);
     expect((dbRoom?.lockedRaceRoster as unknown[]).length).toBe(2);
+  });
+
+  it("syncs multi-Uma Mejichan trainer rosters without collision and confirms configurable scores", async () => {
+    const t = await prisma.tournament.create({
+      data: {
+        name: "Sync Roster & Custom Rules Integration",
+        scoringRules: {
+          version: 1,
+          pointsByRank: [15, 10, 5, 2],
+          defaultPoints: 0,
+          dnfPoints: 0,
+          dqPoints: 0,
+        },
+      },
+    });
+    cleanupTournamentIds.push(t.id);
+
+    const group = await prisma.group.create({
+      data: { tournamentId: t.id, name: "Finals", order: 1 },
+    });
+    const match = await prisma.match.create({
+      data: { groupId: group.id, matchNumber: 1, title: "Grand Final" },
+    });
+
+    const synced = await syncRoomRosterToMatchParticipants({
+      tournamentId: t.id,
+      matchId: match.id,
+      participants: [
+        {
+          viewerId: 50001,
+          name: "CoachMulti",
+          joinType: 1,
+          isSpectator: false,
+          trainedCharas: [
+            { trainedCharaId: 9001, cardId: 100101, name: "Special Week", runningStyle: 2, skills: [] },
+            { trainedCharaId: 9002, cardId: 100201, name: "Silence Suzuka", runningStyle: 1, skills: [] },
+            { trainedCharaId: 9003, cardId: 100601, name: "Oguri Cap", runningStyle: 3, skills: [] },
+          ],
+        },
+        {
+          viewerId: 50002,
+          name: "CamBot",
+          joinType: 2,
+          isSpectator: true,
+          trainedCharas: [],
+        },
+      ],
+    });
+
+    expect(synced.syncedCount).toBe(3);
+    expect(synced.participantIds).toHaveLength(3);
+
+    const official = await confirmOfficialResultInDb({
+      tournamentId: t.id,
+      matchId: match.id,
+      order: [...synced.participantIds].reverse(),
+      origin: "manual",
+      actor: "op-sync-test",
+    });
+
+    expect(official.ok).toBe(true);
+    if (official.ok) {
+      expect(official.result.placements.map((p) => p.points)).toEqual([15, 10, 5]);
+    }
   });
 });

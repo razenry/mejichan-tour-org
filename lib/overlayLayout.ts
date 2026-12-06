@@ -1,5 +1,10 @@
 import type { OverlayData } from "@/lib/useOverlayRealtime";
+import type {
+  RoomTrainedCharaAptitudes,
+  RoomTrainedCharaSkill,
+} from "@/lib/telemetry/schema";
 import { getTrainerFallbackColor, resolveUmaImageUrls } from "@/lib/umaImages";
+import { computeTotalStats, sortUmaSkills } from "@/lib/umaAnalysis";
 
 export type ParticipantDisplayMode = "individual" | "team";
 export type LayoutPreset = "compact" | "balanced" | "comfortable";
@@ -143,9 +148,14 @@ export interface NormalizedParticipant {
     standeeCandidates?: string[];
     accentColor: string | null;
     cardId?: number | null;
+    charaId?: number | null;
     trainedCharaId?: number | null;
+    rank?: number | null;
     rankScore?: number | null;
+    totalStats?: number | null;
     stats?: NormalizedUmaStats | null;
+    aptitudes?: RoomTrainedCharaAptitudes | null;
+    skills?: RoomTrainedCharaSkill[];
   } | null;
 }
 
@@ -356,9 +366,16 @@ export function extractMatchParticipants(data: OverlayData): {
               usedLiveGates.add(matchedRunner.gate);
             }
 
+            const derivedCharaId =
+              tc.cardId != null
+                ? tc.cardId >= 100000
+                  ? Math.floor(tc.cardId / 100)
+                  : tc.cardId
+                : (trainer.leaderCharaId ?? null);
+
             const artwork = resolveUmaImageUrls({
               cardId: tc.cardId ?? null,
-              charaId: trainer.leaderCharaId ?? null,
+              charaId: derivedCharaId,
               dbRenderImg: manualMeta?.dbRenderImg ?? null,
               dbThumbImg: manualMeta?.dbThumbImg ?? null,
             });
@@ -369,6 +386,17 @@ export function extractMatchParticipants(data: OverlayData): {
               tc.power != null ||
               tc.guts != null ||
               tc.wiz != null;
+            const umaStatsObj: NormalizedUmaStats | null = hasStats
+              ? {
+                  speed: tc.speed ?? null,
+                  stamina: tc.stamina ?? null,
+                  power: tc.power ?? null,
+                  guts: tc.guts ?? null,
+                  wiz: tc.wiz ?? null,
+                }
+              : null;
+            const totalStats = computeTotalStats(umaStatsObj);
+            const sortedSkills = sortUmaSkills(tc.skills ?? []);
 
             mejichanList.push({
               id: `mejichan-${trainer.viewerId ?? trainerIdx}-${tc.trainedCharaId ?? tc.cardId ?? umaIdx}`,
@@ -394,17 +422,14 @@ export function extractMatchParticipants(data: OverlayData): {
                 standeeCandidates: artwork.standeeCandidates,
                 accentColor: manualMeta?.accentColor || teamColor,
                 cardId: tc.cardId ?? null,
+                charaId: derivedCharaId,
                 trainedCharaId: tc.trainedCharaId ?? null,
+                rank: tc.rank ?? null,
                 rankScore: tc.rankScore ?? null,
-                stats: hasStats
-                  ? {
-                      speed: tc.speed ?? null,
-                      stamina: tc.stamina ?? null,
-                      power: tc.power ?? null,
-                      guts: tc.guts ?? null,
-                      wiz: tc.wiz ?? null,
-                    }
-                  : null,
+                totalStats,
+                stats: umaStatsObj,
+                aptitudes: tc.aptitudes ?? null,
+                skills: sortedSkills,
               },
             });
           });

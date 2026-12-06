@@ -13,6 +13,12 @@ import { normalizeRunningStyle } from "@/lib/overlayLayout";
 import { getTrainerFallbackColor, resolveUmaImageUrls } from "@/lib/umaImages";
 import { UmaArtwork } from "@/components/overlay/UmaArtwork";
 import {
+  analyzeContenders,
+  computeTotalStats,
+  normalizeSkillTier,
+  resolveUmaRankGrade,
+} from "@/lib/umaAnalysis";
+import {
   Activity,
   AlertTriangle,
   ArrowDown,
@@ -36,6 +42,7 @@ import {
   Shuffle,
   Sparkles,
   Trophy,
+  User,
   Wifi,
   WifiOff,
   XCircle,
@@ -50,8 +57,20 @@ interface MatchParticipantDTO {
   team: { id: string; name: string; color: string };
   uma?: {
     runningStyle?: string | null;
-    character?: { nameEn: string; nameJp: string; thumbImg?: string | null; detailImg?: string | null };
-    outfit?: { outfitName?: string | null; titleEn?: string | null; renderImg?: string | null; thumbImg?: string | null } | null;
+    character?: {
+      charaId?: number;
+      nameEn: string;
+      nameJp: string;
+      thumbImg?: string | null;
+      detailImg?: string | null;
+    };
+    outfit?: {
+      outfitId?: number | null;
+      outfitName?: string | null;
+      titleEn?: string | null;
+      renderImg?: string | null;
+      thumbImg?: string | null;
+    } | null;
   } | null;
 }
 
@@ -85,6 +104,9 @@ interface RaceSnapshotDTO {
   idleAnnouncement: string | null;
   idleShowStandings: boolean;
   scoringRules: ScoringRules;
+  focusedUmaKey?: string | null;
+  focusedResultRank?: number | null;
+  bigThreeRevealStep?: number | null;
   workflow: OperatorWorkflowStatus;
   persistedConfirmedRoom?: {
     roomId: string;
@@ -179,6 +201,7 @@ const SCENE_BUTTONS: Array<{ mode: PresentationMode; label: string; short: strin
   { mode: "live", label: "Live Race", short: "HUD" },
   { mode: "result", label: "Official Result", short: "Table" },
   { mode: "post_race_spotlight", label: "Post-Race Top 3", short: "Podium" },
+  { mode: "profile", label: "Uma Profile", short: "Detail" },
   { mode: "standings", label: "Standings", short: "Points" },
   { mode: "next_match", label: "Next Match", short: "Intro" },
 ];
@@ -207,6 +230,9 @@ export default function RaceControlPage() {
   const [gateDraft, setGateDraft] = useState<Record<number, string>>({});
   const [orderDraft, setOrderDraft] = useState<string[]>([]);
   const [bigThreeDraft, setBigThreeDraft] = useState<BigThreeSlot[]>([]);
+  const [bigThreeMethod, setBigThreeMethod] = useState<
+    "manual" | "random" | "rating" | "stats" | "balanced"
+  >("rating");
   const [idleAnnouncementDraft, setIdleAnnouncementDraft] = useState("");
   const [idleShowStandingsDraft, setIdleShowStandingsDraft] = useState(true);
 
@@ -387,6 +413,10 @@ export default function RaceControlPage() {
   useEffect(() => {
     if (snapshot?.preRaceBigThree?.entries) {
       setBigThreeDraft(snapshot.preRaceBigThree.entries);
+      const m = snapshot.preRaceBigThree.selectionMethod;
+      if (m === "manual" || m === "random" || m === "rating" || m === "stats" || m === "balanced") {
+        setBigThreeMethod(m);
+      }
     }
   }, [snapshot?.preRaceBigThree?.selectedAt]);
 
@@ -492,14 +522,36 @@ export default function RaceControlPage() {
             ];
           }
           return rp.trainedCharas.map((tc, idx) => {
+            const derivedCharaId =
+              tc.cardId != null
+                ? tc.cardId >= 100000
+                  ? Math.floor(tc.cardId / 100)
+                  : tc.cardId
+                : rp.leaderCharaId ?? null;
             const art = resolveUmaImageUrls({
               cardId: tc.cardId ?? null,
-              charaId: rp.leaderCharaId ?? null,
+              charaId: derivedCharaId,
               dbRenderImg: mp?.uma?.outfit?.renderImg || mp?.uma?.character?.detailImg || null,
               dbThumbImg: mp?.uma?.outfit?.thumbImg || mp?.uma?.character?.thumbImg || null,
             });
             const styleLabel =
               normalizeRunningStyle(tc.runningStyle)?.label ?? mp?.uma?.runningStyle ?? null;
+            const statsObj =
+              tc.speed != null ||
+              tc.stamina != null ||
+              tc.power != null ||
+              tc.guts != null ||
+              tc.wiz != null
+                ? {
+                    speed: tc.speed ?? null,
+                    stamina: tc.stamina ?? null,
+                    power: tc.power ?? null,
+                    guts: tc.guts ?? null,
+                    wiz: tc.wiz ?? null,
+                  }
+                : null;
+            const totalStats = computeTotalStats(statsObj);
+
             return {
               id: `room-${rp.viewerId}-${tc.trainedCharaId ?? tc.cardId ?? idx}`,
               charaName:
@@ -509,16 +561,20 @@ export default function RaceControlPage() {
               trainerName: cleanTrainerName,
               teamName: mp?.team.name ?? cleanTrainerName,
               teamColor,
-              outfitName:
-                mp?.uma?.outfit?.outfitName ??
-                (tc.rankScore != null ? `★ ${tc.rankScore.toLocaleString()}` : tc.cardId ? `Card ${tc.cardId}` : null),
+              outfitName: mp?.uma?.outfit?.outfitName ?? null,
               portraitUrl: art.standeeUrl ?? art.portraitUrl ?? null,
               runningStyle: styleLabel,
               source: "room_roster" as const,
               viewerId: rp.viewerId,
-              charaId: rp.leaderCharaId ?? null,
+              charaId: derivedCharaId,
               cardId: tc.cardId ?? null,
               participantId: mp?.id ?? null,
+              rankScore: tc.rankScore ?? null,
+              rank: tc.rank ?? null,
+              totalStats,
+              stats: statsObj,
+              aptitudes: tc.aptitudes ?? null,
+              skills: tc.skills ?? [],
             };
           });
         });
@@ -539,9 +595,29 @@ export default function RaceControlPage() {
         null,
       runningStyle: mp.uma?.runningStyle ?? null,
       source: "match_roster" as const,
+      charaId: mp.uma?.character?.charaId ?? null,
+      cardId: mp.uma?.outfit?.outfitId ?? null,
       participantId: mp.id,
+      rankScore: null,
+      rank: null,
+      totalStats: null,
+      stats: null,
+      aptitudes: null,
+      skills: [],
     }));
   }, [snapshot?.state.room, snapshot?.persistedConfirmedRoom, activeMatch]);
+
+  // Auto-prune stale Big Three selections whenever room/match roster changes
+  useEffect(() => {
+    if (bigThreeCandidates.length === 0) return;
+    const validIds = new Set(bigThreeCandidates.map((c) => c.id));
+    setBigThreeDraft((prev) => {
+      if (prev.length === 0) return prev;
+      const filtered = prev.filter((item) => validIds.has(item.id));
+      if (filtered.length === prev.length) return prev;
+      return filtered.map((item, idx) => ({ ...item, slot: (idx + 1) as 1 | 2 | 3 }));
+    });
+  }, [bigThreeCandidates]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -639,6 +715,7 @@ export default function RaceControlPage() {
   };
 
   const toggleBigThreeCandidate = (cand: Omit<BigThreeSlot, "slot">) => {
+    setBigThreeMethod("manual");
     setBigThreeDraft((prev) => {
       const exists = prev.find((x) => x.id === cand.id);
       if (exists) {
@@ -651,10 +728,31 @@ export default function RaceControlPage() {
     });
   };
 
+  const autoAnalyzeBigThree = (metric: "rating" | "total_stats" | "balanced") => {
+    if (bigThreeCandidates.length === 0) return;
+    const ranked = analyzeContenders(bigThreeCandidates, metric).slice(0, 3);
+    setBigThreeMethod(metric === "total_stats" ? "stats" : metric);
+    setBigThreeDraft(
+      ranked.map((res, idx) => ({
+        ...res.item,
+        slot: (idx + 1) as 1 | 2 | 3,
+        rankScore: res.rankScore || res.item.rankScore || null,
+        totalStats: res.totalStats || res.item.totalStats || null,
+        analysisReason: res.analysisReason,
+      })),
+    );
+  };
+
   const randomizeBigThree = () => {
     if (bigThreeCandidates.length === 0) return;
     const pool = [...bigThreeCandidates].sort(() => Math.random() - 0.5).slice(0, 3);
+    setBigThreeMethod("random");
     setBigThreeDraft(pool.map((c, idx) => ({ ...c, slot: (idx + 1) as 1 | 2 | 3 })));
+  };
+
+  const clearBigThree = () => {
+    setBigThreeMethod("manual");
+    setBigThreeDraft([]);
   };
 
   const moveOrder = (index: number, delta: -1 | 1) => {
@@ -1180,7 +1278,7 @@ export default function RaceControlPage() {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2">
             {SCENE_BUTTONS.map((btn) => {
               const active = currentMode === btn.mode;
               const disabledPostTop3 = btn.mode === "post_race_spotlight" && !snapshot?.officialResult;
@@ -1256,19 +1354,52 @@ export default function RaceControlPage() {
             <div className="flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-amber-300" />
               <div>
-                <h2 className="text-base font-black text-white">Pre-Race Big Three Spotlight</h2>
+                <h2 className="text-base font-black text-white">Pre-Race Big Three Spotlight (#3 → #1)</h2>
                 <p className="text-xs text-zinc-400">
-                  Pick up to 3 featured Uma from the detected roster. Pre-race picks are never confused with official race results.
+                  Analyze top contenders by Rating / Stats / Balanced or pick manually. OBS displays from Top #3 to Top #1 with full stats, aptitudes &amp; skills.
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
+                type="button"
+                onClick={() => autoAnalyzeBigThree("rating")}
+                disabled={bigThreeCandidates.length === 0}
+                className="px-3 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-xs font-black text-amber-200 inline-flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <Crown className="w-3.5 h-3.5" /> Auto Top 3: Rating
+              </button>
+              <button
+                type="button"
+                onClick={() => autoAnalyzeBigThree("total_stats")}
+                disabled={bigThreeCandidates.length === 0}
+                className="px-3 py-1.5 rounded-lg bg-sky-400/15 hover:bg-sky-400/25 border border-sky-400/40 text-xs font-black text-sky-200 inline-flex items-center gap-1.5 disabled:opacity-40"
+              >
+                <Activity className="w-3.5 h-3.5" /> Auto Top 3: Stats
+              </button>
+              <button
+                type="button"
+                onClick={() => autoAnalyzeBigThree("balanced")}
+                disabled={bigThreeCandidates.length === 0}
+                className="px-3 py-1.5 rounded-lg bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/40 text-xs font-black text-emerald-200 inline-flex items-center gap-1.5 disabled:opacity-40"
+              >
+                Balanced
+              </button>
+              <button
+                type="button"
                 onClick={randomizeBigThree}
                 disabled={bigThreeCandidates.length === 0}
                 className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-40"
               >
                 <Shuffle className="w-3.5 h-3.5" /> Random 3
+              </button>
+              <button
+                type="button"
+                onClick={clearBigThree}
+                disabled={bigThreeDraft.length === 0}
+                className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-red-500/20 text-xs font-bold text-zinc-300 disabled:opacity-40"
+              >
+                Clear
               </button>
               <button
                 disabled={busy || !authActor || bigThreeDraft.length === 0}
@@ -1278,8 +1409,9 @@ export default function RaceControlPage() {
                       action: "set_pre_race_big_three",
                       matchId: activeMatch?.id ?? null,
                       roomId: displayRoom?.roomId ?? null,
-                      selectionMethod: "manual",
+                      selectionMethod: bigThreeMethod,
                       entries: bigThreeDraft,
+                      revealStep: null,
                       publish: false,
                     },
                     "Pre-Race Big Three saved.",
@@ -1297,8 +1429,9 @@ export default function RaceControlPage() {
                       action: "set_pre_race_big_three",
                       matchId: activeMatch?.id ?? null,
                       roomId: displayRoom?.roomId ?? null,
-                      selectionMethod: "manual",
+                      selectionMethod: bigThreeMethod,
                       entries: bigThreeDraft,
+                      revealStep: null,
                       publish: true,
                     },
                     "Pre-Race Big Three published to OBS!",
@@ -1311,12 +1444,51 @@ export default function RaceControlPage() {
             </div>
           </div>
 
+          {/* Big Three Reveal Order Stepper (#3 -> #2 -> #1 or All 3) */}
+          <div className="p-2.5 rounded-xl bg-black/35 border border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400">
+              Live Reveal Order (Top #3 → #1):
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { step: null as number | null, label: "All 3 (#3 → #2 → #1)" },
+                { step: 3, label: "Reveal #3" },
+                { step: 2, label: "Reveal #2" },
+                { step: 1, label: "Reveal #1 (Favorite)" },
+              ].map((item) => {
+                const isActiveStep = (snapshot?.bigThreeRevealStep ?? null) === item.step;
+                return (
+                  <button
+                    key={String(item.step)}
+                    type="button"
+                    disabled={busy || !authActor || !snapshot?.preRaceBigThree}
+                    onClick={() =>
+                      void runAction(
+                        { action: "set_big_three_step", step: item.step, publish: true },
+                        item.step === null
+                          ? "Showing all 3 Pre-Race Big Three (#3 → #1)."
+                          : `Spotlighting Big Three #${item.step} on OBS.`,
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all disabled:opacity-35 ${
+                      isActiveStep
+                        ? "bg-amber-400 text-black"
+                        : "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {bigThreeCandidates.length === 0 ? (
             <div className="text-xs text-zinc-400 p-3 rounded-xl bg-black/30 border border-white/[0.06]">
               No roster candidates available yet. Confirm a detected room or add match participants first.
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
               {bigThreeCandidates.map((cand) => {
                 const picked = bigThreeDraft.find((x) => x.id === cand.id);
                 const candArt = resolveUmaImageUrls({
@@ -1324,6 +1496,15 @@ export default function RaceControlPage() {
                   charaId: cand.charaId ?? null,
                   dbRenderImg: cand.portraitUrl ?? null,
                 });
+                const rankBadge = resolveUmaRankGrade(cand.rankScore, cand.rank);
+                const uniqueCount = (cand.skills ?? []).filter(
+                  (s) => normalizeSkillTier(s) === "unique",
+                ).length;
+                const goldCount = (cand.skills ?? []).filter((s) => {
+                  const t = normalizeSkillTier(s);
+                  return t === "gold" || t === "evolved";
+                }).length;
+
                 return (
                   <button
                     key={cand.id}
@@ -1345,7 +1526,7 @@ export default function RaceControlPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between text-[10px] font-black gap-1">
                         <span className="text-amber-300">
-                          {picked ? `SLOT #${picked.slot}` : cand.source === "room_roster" ? "ROOM" : "MATCH"}
+                          {picked ? `TOP #${picked.slot}` : cand.source === "room_roster" ? "ROOM" : "MATCH"}
                         </span>
                         {cand.runningStyle && (
                           <span className="truncate opacity-75">{cand.runningStyle}</span>
@@ -1355,6 +1536,114 @@ export default function RaceControlPage() {
                         {cand.charaName}
                       </div>
                       <div className="text-[11px] text-zinc-400 truncate">{cand.trainerName}</div>
+                      {(cand.rankScore != null || cand.totalStats != null || uniqueCount + goldCount > 0) && (
+                        <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[10px] font-mono">
+                          {rankBadge && (
+                            <span
+                              className="px-1 rounded font-black"
+                              style={{
+                                backgroundColor: rankBadge.bg,
+                                color: rankBadge.color,
+                                border: `1px solid ${rankBadge.border}`,
+                              }}
+                            >
+                              {rankBadge.label}
+                            </span>
+                          )}
+                          {cand.rankScore != null && (
+                            <span className="text-amber-300 font-bold">
+                              ★{cand.rankScore.toLocaleString()}
+                            </span>
+                          )}
+                          {cand.totalStats != null && cand.totalStats > 0 && (
+                            <span className="text-sky-300">T:{cand.totalStats}</span>
+                          )}
+                          {uniqueCount + goldCount > 0 && (
+                            <span className="text-pink-300">
+                              {uniqueCount}U/{goldCount}G
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* UMA PROFILE SPOTLIGHT SELECTOR (Live OBS "profile" scene selector) */}
+        <section className="rounded-2xl bg-[#12101A] border border-white/10 p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <User className="w-5 h-5 text-sky-400" />
+              <div>
+                <h2 className="text-base font-black text-white">Uma Profile Spotlight Selector</h2>
+                <p className="text-xs text-zinc-400">
+                  Click any contender to immediately publish their full Stats, Aptitudes &amp; Skills on the Uma Profile OBS scene.
+                </p>
+              </div>
+            </div>
+            {snapshot?.focusedUmaKey && (
+              <span className="text-xs font-mono text-sky-300">
+                FOCUSED: {snapshot.focusedUmaKey}
+              </span>
+            )}
+          </div>
+
+          {bigThreeCandidates.length === 0 ? (
+            <div className="text-xs text-zinc-400 p-3 rounded-xl bg-black/30 border border-white/[0.06]">
+              Waiting for roster entries to inspect.
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {bigThreeCandidates.map((cand) => {
+                const profileKey = cand.cardId
+                  ? `${cand.trainerName}:${cand.cardId}`
+                  : `${cand.trainerName}:${cand.charaName}`;
+                const isFocused =
+                  snapshot?.focusedUmaKey?.trim().toLowerCase() === profileKey.toLowerCase();
+                const candArt = resolveUmaImageUrls({
+                  cardId: cand.cardId ?? null,
+                  charaId: cand.charaId ?? null,
+                  dbRenderImg: cand.portraitUrl ?? null,
+                });
+
+                return (
+                  <button
+                    key={`profile-${cand.id}`}
+                    type="button"
+                    disabled={busy || !authActor}
+                    onClick={() =>
+                      void runAction(
+                        {
+                          action: "set_profile_focus",
+                          focusedUmaKey: profileKey,
+                          publish: true,
+                        },
+                        `OBS spotlighting ${cand.charaName} (${cand.trainerName}) profile!`,
+                      )
+                    }
+                    className={`px-3 py-2 rounded-xl border text-left shrink-0 flex items-center gap-2.5 transition-all disabled:opacity-40 ${
+                      isFocused
+                        ? "bg-sky-500/20 border-sky-400 text-white"
+                        : "bg-black/35 border-white/10 text-zinc-300 hover:border-sky-400/50"
+                    }`}
+                  >
+                    <div className="w-9 h-9 rounded-full overflow-hidden border border-white/15 bg-black/50 shrink-0">
+                      <UmaArtwork
+                        urls={candArt.portraitCandidates}
+                        alt={cand.charaName}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
+                    <div>
+                      <div className="text-xs font-black text-white">{cand.charaName}</div>
+                      <div className="text-[10px] text-zinc-400">
+                        {cand.trainerName}
+                        {cand.rankScore != null ? ` · ★${cand.rankScore.toLocaleString()}` : ""}
+                      </div>
                     </div>
                   </button>
                 );
@@ -1456,9 +1745,17 @@ export default function RaceControlPage() {
                         a.identity.gate - b.identity.gate,
                     )
                     .map((r) => {
+                      const matchedCand = bigThreeCandidates.find(
+                        (c) =>
+                          c.charaName.trim().toLowerCase() === r.identity.charaName.trim().toLowerCase() &&
+                          (!r.identity.trainerName ||
+                            c.trainerName.trim().toLowerCase() === r.identity.trainerName.trim().toLowerCase()),
+                      );
                       const runnerArt = resolveUmaImageUrls({
-                        charaId: r.identity.charaId ?? null,
+                        cardId: matchedCand?.cardId ?? null,
+                        charaId: matchedCand?.charaId ?? r.identity.charaId ?? null,
                       });
+                      const trainerLabel = r.identity.trainerName || matchedCand?.trainerName || null;
                       return (
                         <div
                           key={r.identity.gate}
@@ -1476,7 +1773,7 @@ export default function RaceControlPage() {
                               G{r.identity.gate}
                             </span>
                             {runnerArt.portraitCandidates.length > 0 && (
-                              <div className="w-7 h-7 rounded-md overflow-hidden border border-white/15 bg-black/50 shrink-0">
+                              <div className="w-7 h-7 rounded-full overflow-hidden border border-white/15 bg-black/50 shrink-0">
                                 <UmaArtwork
                                   urls={runnerArt.portraitCandidates}
                                   alt={r.identity.charaName}
@@ -1484,14 +1781,16 @@ export default function RaceControlPage() {
                                 />
                               </div>
                             )}
-                            <span className="font-bold text-white truncate">
-                              {r.identity.charaName}
-                            </span>
-                            {r.identity.trainerName && (
-                              <span className="text-zinc-400 truncate hidden sm:inline">
-                                · {r.identity.trainerName}
-                              </span>
-                            )}
+                            <div className="min-w-0">
+                              <div className="font-bold text-white truncate">
+                                {r.identity.charaName}
+                              </div>
+                              {trainerLabel && (
+                                <div className="text-[10px] text-zinc-400 truncate">
+                                  {trainerLabel}
+                                </div>
+                              )}
+                            </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono text-zinc-400">
                             {r.frame?.distance != null && <span>{Math.round(r.frame.distance)}m</span>}
@@ -1511,18 +1810,35 @@ export default function RaceControlPage() {
 
           {/* RIGHT: Provisional Review, Official Result Confirmation & Auditable Correction */}
           <section className="lg:col-span-6 rounded-2xl bg-[#12101A] border border-white/10 p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Trophy className="w-5 h-5 text-amber-400" />
                 <h2 className="text-base font-black text-white">
                   Result Confirmation & Post-Race Control
                 </h2>
               </div>
-              {snapshot?.officialResult && (
-                <span className="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
-                  OFFICIAL v{snapshot.officialResult.version}
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {displayRoom && activeMatch && (
+                  <button
+                    type="button"
+                    disabled={busy || !authActor}
+                    onClick={() =>
+                      void runAction(
+                        { action: "sync_room_participants", matchId: activeMatch.id },
+                        "Synced Mejichan room roster to match participants!",
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Sync Room Roster
+                  </button>
+                )}
+                {snapshot?.officialResult && (
+                  <span className="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                    OFFICIAL v{snapshot.officialResult.version}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Provisional Issues */}
@@ -1542,8 +1858,23 @@ export default function RaceControlPage() {
 
             {/* Order List */}
             {orderDraft.length === 0 ? (
-              <div className="p-6 rounded-xl bg-black/30 border border-white/[0.06] text-xs text-zinc-400 text-center">
-                No participants configured for the selected match.
+              <div className="p-6 rounded-xl bg-black/30 border border-white/[0.06] text-xs text-zinc-400 text-center space-y-2">
+                <div>No participants configured for the selected match yet.</div>
+                {displayRoom && activeMatch && (
+                  <button
+                    type="button"
+                    disabled={busy || !authActor}
+                    onClick={() =>
+                      void runAction(
+                        { action: "sync_room_participants", matchId: activeMatch.id },
+                        "Synced Mejichan room roster to match participants!",
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-sky-500 text-white font-bold text-xs disabled:opacity-40"
+                  >
+                    Sync From Confirmed Mejichan Room
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
@@ -1555,6 +1886,11 @@ export default function RaceControlPage() {
                   const pts = officialPlacement
                     ? officialPlacement.points
                     : previewPointsForRank(idx + 1);
+                  const rowArt = resolveUmaImageUrls({
+                    cardId: mp?.uma?.outfit?.outfitId ?? null,
+                    charaId: mp?.uma?.character?.charaId ?? null,
+                    dbThumbImg: mp?.uma?.outfit?.thumbImg || mp?.uma?.character?.thumbImg || null,
+                  });
                   return (
                     <div
                       key={pid}
@@ -1568,6 +1904,15 @@ export default function RaceControlPage() {
                           className="w-2 h-6 rounded-full shrink-0"
                           style={{ backgroundColor: mp?.team.color ?? "#64748b" }}
                         />
+                        {rowArt.portraitCandidates.length > 0 && (
+                          <div className="w-7 h-7 rounded-full overflow-hidden border border-white/15 bg-black/50 shrink-0">
+                            <UmaArtwork
+                              urls={rowArt.portraitCandidates}
+                              alt={mp?.uma?.character?.nameEn || mp?.player.name || "Uma"}
+                              className="w-full h-full object-cover object-top"
+                            />
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="font-bold text-white truncate">
                             {mp?.player.name ?? pid}
@@ -1699,6 +2044,99 @@ export default function RaceControlPage() {
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Correct Result
                   </button>
+                </div>
+
+                {/* Result Finisher Detail Inspector (#1 .. Last) */}
+                <div className="p-2.5 rounded-xl bg-black/35 border border-white/[0.08] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400">
+                      Result Finisher Breakdown Inspector (#1 → #{snapshot.officialResult.placements.length})
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          !authActor ||
+                          (snapshot.focusedResultRank ?? 1) <= 1
+                        }
+                        onClick={() => {
+                          const cur = snapshot.focusedResultRank ?? 1;
+                          void runAction(
+                            { action: "set_result_focus", focusedResultRank: Math.max(1, cur - 1), publish: true },
+                            `Inspecting Rank #${Math.max(1, cur - 1)} on OBS.`,
+                          );
+                        }}
+                        className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold text-white disabled:opacity-35"
+                      >
+                        Prev
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          !authActor ||
+                          (snapshot.focusedResultRank ?? 0) >= snapshot.officialResult.placements.length
+                        }
+                        onClick={() => {
+                          const cur = snapshot.focusedResultRank ?? 0;
+                          const next = Math.min(snapshot.officialResult!.placements.length, cur + 1);
+                          void runAction(
+                            { action: "set_result_focus", focusedResultRank: next, publish: true },
+                            `Inspecting Rank #${next} on OBS.`,
+                          );
+                        }}
+                        className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold text-white disabled:opacity-35"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy || !authActor}
+                      onClick={() =>
+                        void runAction(
+                          { action: "set_result_focus", focusedResultRank: null, publish: true },
+                          "Showing full #1 → Last Result table on OBS.",
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all disabled:opacity-35 ${
+                        (snapshot.focusedResultRank ?? null) === null
+                          ? "bg-amber-400 text-black"
+                          : "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]"
+                      }`}
+                    >
+                      Full Table
+                    </button>
+                    {snapshot.officialResult.placements
+                      .slice()
+                      .sort((a, b) => a.rank - b.rank)
+                      .map((pl) => {
+                        const activeRank = snapshot.focusedResultRank === pl.rank;
+                        return (
+                          <button
+                            key={pl.participantId}
+                            type="button"
+                            disabled={busy || !authActor}
+                            onClick={() =>
+                              void runAction(
+                                { action: "set_result_focus", focusedResultRank: pl.rank, publish: true },
+                                `Showing Rank #${pl.rank} finisher breakdown on OBS.`,
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-black transition-all disabled:opacity-35 ${
+                              activeRank
+                                ? "bg-amber-400 text-black"
+                                : "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]"
+                            }`}
+                          >
+                            #{pl.rank}
+                          </button>
+                        );
+                      })}
+                  </div>
                 </div>
 
                 {correctionOpen && (

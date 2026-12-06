@@ -1,4 +1,8 @@
 import type { RaceSessionState } from "@/lib/race-engine/state";
+import type {
+  RoomTrainedCharaAptitudes,
+  RoomTrainedCharaSkill,
+} from "@/lib/telemetry/schema";
 
 /**
  * Presentation & Operator Workflow domain model.
@@ -38,12 +42,25 @@ export interface BigThreeSlot {
   charaId?: number | null;
   cardId?: number | null;
   participantId?: string | null;
+  rankScore?: number | null;
+  rank?: number | null;
+  totalStats?: number | null;
+  stats?: {
+    speed?: number | null;
+    stamina?: number | null;
+    power?: number | null;
+    guts?: number | null;
+    wiz?: number | null;
+  } | null;
+  aptitudes?: RoomTrainedCharaAptitudes | null;
+  skills?: RoomTrainedCharaSkill[];
+  analysisReason?: string | null;
 }
 
 export interface PreRaceBigThreeState {
   matchId: string | null;
   roomId: string | null;
-  selectionMethod: "manual" | "random" | "seeded";
+  selectionMethod: "manual" | "random" | "seeded" | "rating" | "stats" | "balanced";
   selectedAt: string;
   confirmedBy: string;
   entries: BigThreeSlot[];

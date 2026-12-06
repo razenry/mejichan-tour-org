@@ -466,6 +466,9 @@ model OverlaySettings {
   // Spotlight & Broadcast Animation Settings
   activeSpotlightConfigId   String?
   preRaceBigThree           Json?    // Pre-race Spotlight Big Three selection (never confused with official placement)
+  focusedUmaKey             String?  // Live/Mejichan Uma key focused in Profile overlay
+  focusedResultRank         Int?     // 1..N rank focused in End-of-Match Result detail inspector
+  bigThreeRevealStep        Int?     // null/0 = all 3 (#3 -> #2 -> #1), 3/2/1 = single contender reveal
   idleAnnouncement          String?
   idleShowStandings         Boolean  @default(true)
   animationsEnabled         Boolean  @default(true)

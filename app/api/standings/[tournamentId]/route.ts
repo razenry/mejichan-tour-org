@@ -67,11 +67,19 @@ export async function GET(
     );
     const playerStandingsRaw = computeStandings(
       domainResults,
-      (pid) => participantMeta.get(pid)?.playerId ?? pid,
+      (pid) => {
+        const meta = participantMeta.get(pid);
+        return meta?.player.name.trim().toLowerCase() || meta?.playerId || pid;
+      },
     );
 
     const teamById = new Map(tournament.teams.map((t) => [t.id, t]));
-    const playerById = new Map(participants.map((p) => [p.playerId, p]));
+    const playerByKey = new Map<string, (typeof participants)[number]>();
+    for (const p of participants) {
+      const k = p.player.name.trim().toLowerCase();
+      if (k && !playerByKey.has(k)) playerByKey.set(k, p);
+      playerByKey.set(p.playerId, p);
+    }
 
     const teamStandings = teamStandingsRaw.map((row) => ({
       ...row,
@@ -79,7 +87,7 @@ export async function GET(
     }));
 
     const playerStandings = playerStandingsRaw.map((row) => {
-      const meta = playerById.get(row.entityId);
+      const meta = playerByKey.get(row.entityId);
       return {
         ...row,
         playerName: meta?.player.name ?? row.entityId,

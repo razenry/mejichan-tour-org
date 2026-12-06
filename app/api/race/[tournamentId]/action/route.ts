@@ -8,7 +8,9 @@ import { raceSessionStore } from "@/lib/race-engine/sessionStore";
 import {
   confirmOfficialResultInDb,
   correctOfficialResultInDb,
+  syncRoomRosterToMatchParticipants,
 } from "@/lib/race-engine/repository";
+import type { RoomParticipant } from "@/lib/telemetry/schema";
 import { normalizeScoringRules } from "@/lib/race-engine/results";
 import {
   BigThreeSlotSchema,
@@ -29,6 +31,10 @@ const ActionSchema = z.discriminatedUnion("action", [
     matchId: z.string().min(1),
   }),
   z.object({ action: z.literal("retry_room_detection") }),
+  z.object({
+    action: z.literal("sync_room_participants"),
+    matchId: z.string().min(1),
+  }),
 
   // Presentation & Spotlight controls (strictly decoupled from GameState)
   z.object({
@@ -42,8 +48,26 @@ const ActionSchema = z.discriminatedUnion("action", [
     action: z.literal("set_pre_race_big_three"),
     matchId: z.string().optional().nullable(),
     roomId: z.string().optional().nullable(),
-    selectionMethod: z.enum(["manual", "random", "seeded"]).default("manual"),
+    selectionMethod: z
+      .enum(["manual", "random", "seeded", "rating", "stats", "balanced"])
+      .default("manual"),
     entries: z.array(BigThreeSlotSchema).min(1).max(3),
+    publish: z.boolean().optional().default(false),
+    revealStep: z.number().int().min(0).max(3).optional().nullable(),
+  }),
+  z.object({
+    action: z.literal("set_big_three_step"),
+    step: z.number().int().min(0).max(3).nullable(),
+    publish: z.boolean().optional().default(false),
+  }),
+  z.object({
+    action: z.literal("set_profile_focus"),
+    focusedUmaKey: z.string().max(160).nullable(),
+    publish: z.boolean().optional().default(false),
+  }),
+  z.object({
+    action: z.literal("set_result_focus"),
+    focusedResultRank: z.number().int().min(1).max(18).nullable(),
     publish: z.boolean().optional().default(false),
   }),
 
@@ -116,6 +140,17 @@ export async function POST(
         },
         { matchId: data.matchId },
       );
+      if (res.state.room && res.state.room.participants.length > 0) {
+        const activeRoster =
+          res.state.room.rosterLocked && res.state.room.lockedRoster
+            ? res.state.room.lockedRoster
+            : res.state.room.participants;
+        await syncRoomRosterToMatchParticipants({
+          tournamentId,
+          matchId: data.matchId,
+          participants: activeRoster,
+        });
+      }
       await prisma.overlaySettings.upsert({
         where: { tournamentId },
         update: {
@@ -133,6 +168,43 @@ export async function POST(
         overlayMode: data.publishLobby ? "lobby" : undefined,
       });
       return NextResponse.json({ success: true, data: res.state });
+    }
+
+    case "sync_room_participants": {
+      const liveRoom = raceSessionStore.getState(tournamentId).room;
+      let roster: RoomParticipant[] = liveRoom
+        ? liveRoom.rosterLocked && liveRoom.lockedRoster
+          ? liveRoom.lockedRoster
+          : liveRoom.participants
+        : [];
+      if (roster.length === 0) {
+        const dbRoom = await prisma.roomSession.findFirst({
+          where: {
+            tournamentId,
+            confirmedAt: { not: null },
+            confirmationStatus: { not: "CANCELLED" },
+            OR: [{ matchId: data.matchId }, { matchId: null }],
+          },
+          orderBy: [{ confirmedAt: "desc" }, { updatedAt: "desc" }],
+        });
+        if (dbRoom) {
+          const raw = (dbRoom.lockedRaceRoster ?? dbRoom.rosterSnapshot) as unknown;
+          if (Array.isArray(raw)) roster = raw as RoomParticipant[];
+        }
+      }
+      if (roster.length === 0) {
+        return NextResponse.json(
+          { success: false, error: "No confirmed Mejichan room roster available to sync." },
+          { status: 400 },
+        );
+      }
+      const synced = await syncRoomRosterToMatchParticipants({
+        tournamentId,
+        matchId: data.matchId,
+        participants: roster,
+      });
+      realtimeHub.broadcast(tournamentId, "overlay_updated", { currentMatchId: data.matchId });
+      return NextResponse.json({ success: true, data: synced });
     }
 
     case "cancel_room": {
@@ -216,19 +288,82 @@ export async function POST(
         where: { tournamentId },
         update: {
           preRaceBigThree: payload as unknown as Prisma.InputJsonValue,
+          ...(data.revealStep !== undefined ? { bigThreeRevealStep: data.revealStep } : {}),
           ...(data.publish ? { overlayMode: "pre_race_spotlight" } : {}),
         },
         create: {
           tournamentId,
           preRaceBigThree: payload as unknown as Prisma.InputJsonValue,
+          bigThreeRevealStep: data.revealStep ?? null,
           overlayMode: data.publish ? "pre_race_spotlight" : "lobby",
         },
       });
       realtimeHub.broadcast(tournamentId, "overlay_updated", {
         overlayMode: updated.overlayMode,
         preRaceBigThree: payload,
+        bigThreeRevealStep: updated.bigThreeRevealStep,
       });
       return NextResponse.json({ success: true, data: payload });
+    }
+
+    case "set_big_three_step": {
+      const updated = await prisma.overlaySettings.upsert({
+        where: { tournamentId },
+        update: {
+          bigThreeRevealStep: data.step,
+          ...(data.publish ? { overlayMode: "pre_race_spotlight" } : {}),
+        },
+        create: {
+          tournamentId,
+          bigThreeRevealStep: data.step,
+          overlayMode: data.publish ? "pre_race_spotlight" : "lobby",
+        },
+      });
+      realtimeHub.broadcast(tournamentId, "overlay_updated", {
+        overlayMode: updated.overlayMode,
+        bigThreeRevealStep: updated.bigThreeRevealStep,
+      });
+      return NextResponse.json({ success: true, data: updated });
+    }
+
+    case "set_profile_focus": {
+      const updated = await prisma.overlaySettings.upsert({
+        where: { tournamentId },
+        update: {
+          focusedUmaKey: data.focusedUmaKey,
+          ...(data.publish ? { overlayMode: "profile" } : {}),
+        },
+        create: {
+          tournamentId,
+          focusedUmaKey: data.focusedUmaKey,
+          overlayMode: data.publish ? "profile" : "idle",
+        },
+      });
+      realtimeHub.broadcast(tournamentId, "overlay_updated", {
+        overlayMode: updated.overlayMode,
+        focusedUmaKey: updated.focusedUmaKey,
+      });
+      return NextResponse.json({ success: true, data: updated });
+    }
+
+    case "set_result_focus": {
+      const updated = await prisma.overlaySettings.upsert({
+        where: { tournamentId },
+        update: {
+          focusedResultRank: data.focusedResultRank,
+          ...(data.publish ? { overlayMode: "result" } : {}),
+        },
+        create: {
+          tournamentId,
+          focusedResultRank: data.focusedResultRank,
+          overlayMode: data.publish ? "result" : "idle",
+        },
+      });
+      realtimeHub.broadcast(tournamentId, "overlay_updated", {
+        overlayMode: updated.overlayMode,
+        focusedResultRank: updated.focusedResultRank,
+      });
+      return NextResponse.json({ success: true, data: updated });
     }
 
     case "update_scoring_rules": {
