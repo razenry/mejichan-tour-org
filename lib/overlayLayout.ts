@@ -142,6 +142,7 @@ export interface NormalizedParticipant {
   liveRank?: number | null;
   liveBasis?: "finishOrder" | "curOrder" | "distance" | null;
   liveRankDelta?: number;
+  liveRankChangedAtMs?: number | null;
   liveFinished?: boolean;
   liveDistance?: number | null;
   liveSpeed?: number | null;
@@ -727,6 +728,7 @@ function buildParticipantsResult(
       liveRank: st?.rank ?? matchedRunner?.finishOrder ?? matchedRunner?.curOrder ?? null,
       liveBasis: st?.basis ?? null,
       liveRankDelta: matchedRunner?.rankDelta ?? 0,
+      liveRankChangedAtMs: matchedRunner?.rankChangedAtMs ?? null,
       liveFinished: matchedRunner?.finished ?? false,
       liveDistance: matchedRunner?.distance ?? null,
       liveSpeed: matchedRunner?.speed ?? null,

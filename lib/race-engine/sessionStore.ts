@@ -14,6 +14,7 @@ import {
 } from "@/lib/race-engine/placement";
 import {
   deriveRunnerStatuses,
+  RANK_DELTA_TTL_MS,
   SKILL_EFFECT_TTL_MS,
   type RunnerStatusEffect,
 } from "@/lib/race-engine/status";
@@ -79,12 +80,22 @@ export function serializeLiveRacePayload(
     sourceKind: state.source?.kind ?? null,
     standings: liveStandings(state),
     runners: Object.values(state.runners).map((r) => {
+      const effectiveRankDelta =
+        !r.finished &&
+        r.rankDelta !== 0 &&
+        r.rankChangedAtMs != null &&
+        nowMs - r.rankChangedAtMs <= RANK_DELTA_TTL_MS
+          ? r.rankDelta
+          : 0;
+
       const statuses = deriveRunnerStatuses(
         {
           frame: r.frame,
           prevFrame: r.prevFrame,
           finished: r.finished,
           activeSkills: r.activeSkills,
+          rankDelta: effectiveRankDelta,
+          rankChangedAtMs: r.rankChangedAtMs,
         },
         nowMs,
       );
@@ -121,7 +132,7 @@ export function serializeLiveRacePayload(
               effectCategory: latestActiveSkill.effectCategory,
             }
           : null,
-        rankDelta: r.rankDelta,
+        rankDelta: effectiveRankDelta,
         rankChangedAtMs: r.rankChangedAtMs,
         lastFrameSeq: r.lastFrameSeq,
         lastFrameAtMs: r.lastFrameAtMs,

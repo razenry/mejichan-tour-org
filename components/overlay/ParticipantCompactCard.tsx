@@ -25,6 +25,8 @@ interface ParticipantCompactCardProps {
   visibility: ParticipantFieldVisibility;
   theme: ThemeTokens;
   accentColorOverride?: string | null;
+  reducedMotion?: boolean;
+  telemetryFrozen?: boolean;
 }
 
 export const ParticipantCompactCard = memo(function ParticipantCompactCard({
@@ -33,6 +35,8 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
   visibility,
   theme,
   accentColorOverride,
+  reducedMotion = false,
+  telemetryFrozen = false,
 }: ParticipantCompactCardProps) {
   const gateStyle = participant.gateNumber ? getGateBadgeStyle(participant.gateNumber) : null;
   const avatarRadius =
@@ -67,11 +71,28 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
         : "–");
   const liveRank = participant.liveRank ?? null;
   const liveStatuses = participant.liveStatuses ?? [];
+  const rankDelta = participant.liveRankDelta ?? 0;
+  const isOvertaking = rankDelta > 0 && !participant.liveFinished;
+  const isDropping = rankDelta < 0 && !participant.liveFinished;
+  const hasSkillActive = liveStatuses.some((s) => s.kind === "skill_activation");
+  const isPortraitHighlighted =
+    !reducedMotion &&
+    !telemetryFrozen &&
+    (Boolean(participant.isAccelerating) || hasSkillActive);
+  const cardPulseCls =
+    reducedMotion || telemetryFrozen
+      ? ""
+      : isOvertaking
+        ? "uma-roster-card-overtake"
+        : isDropping
+          ? "uma-roster-card-drop"
+          : "";
 
   return (
     <div
       data-identity-code={identityCode}
-      className="flex items-center overflow-hidden transition-all"
+      data-live-rank={liveRank ?? "pending"}
+      className={`uma-roster-card flex items-center overflow-hidden ${cardPulseCls}`}
       style={{
         width: `${metrics.cardWidthPx}px`,
         minWidth: `${metrics.cardWidthPx}px`,
@@ -82,11 +103,15 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
         borderRadius: "10px",
         backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.94 : 0.97),
         border: participant.isAccelerating
-          ? "1px solid rgba(250, 204, 21, 0.55)"
-          : `1px solid ${theme.border}`,
-        boxShadow: theme.isDark
-          ? "0 2px 8px rgba(0,0,0,0.35)"
-          : "0 2px 8px rgba(36, 107, 75, 0.08)",
+          ? "1px solid rgba(250, 204, 21, 0.58)"
+          : isOvertaking
+            ? "1px solid rgba(52, 211, 153, 0.52)"
+            : `1px solid ${theme.border}`,
+        boxShadow: participant.isAccelerating
+          ? "0 0 12px rgba(250, 204, 21, 0.22)"
+          : theme.isDark
+            ? "0 2px 8px rgba(0,0,0,0.35)"
+            : "0 2px 8px rgba(36, 107, 75, 0.08)",
       }}
     >
       {/* Left accent pip */}
@@ -125,13 +150,24 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
       {/* Uma portrait */}
       {visibility.showPortrait && (
         <div
-          className="relative shrink-0 overflow-hidden"
+          className={`uma-roster-portrait relative shrink-0 overflow-hidden ${
+            isPortraitHighlighted ? "uma-roster-portrait-active" : ""
+          }`}
           style={{
             width: `${metrics.portraitPx}px`,
             height: `${metrics.portraitPx}px`,
             borderRadius: avatarRadius,
             backgroundColor: theme.surfaceMuted,
-            border: `1.5px solid ${theme.border}`,
+            border: participant.isAccelerating
+              ? "1.5px solid rgba(250, 204, 21, 0.78)"
+              : hasSkillActive
+                ? "1.5px solid rgba(192, 132, 252, 0.75)"
+                : `1.5px solid ${theme.border}`,
+            boxShadow: participant.isAccelerating
+              ? "0 0 10px rgba(250, 204, 21, 0.45)"
+              : hasSkillActive
+                ? "0 0 10px rgba(192, 132, 252, 0.4)"
+                : undefined,
           }}
         >
           <UmaArtwork
@@ -217,7 +253,10 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
             </span>
             {liveRank !== null && (
               <span
-                className="shrink-0 font-mono font-black rounded px-1.5 py-0.5 leading-none"
+                key={liveRank}
+                className={`shrink-0 font-mono font-black rounded px-1.5 py-0.5 leading-none ${
+                  !reducedMotion && !telemetryFrozen && rankDelta !== 0 ? "uma-rank-pop" : ""
+                }`}
                 style={{
                   fontSize: `${Math.max(9, metrics.metaFontPx - 1)}px`,
                   backgroundColor:
@@ -268,7 +307,12 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
             </span>
             <div className="flex items-center gap-1 shrink-0">
               {liveStatuses.length > 0 && (
-                <RunnerStatusIndicators statuses={liveStatuses} compact={true} />
+                <RunnerStatusIndicators
+                  statuses={liveStatuses}
+                  compact={true}
+                  reducedMotion={reducedMotion}
+                  frozen={telemetryFrozen}
+                />
               )}
               {liveStatuses.length === 0 &&
                 participant.uma?.outfitName &&

@@ -16,9 +16,18 @@ import { TeamCompactGroup } from "@/components/overlay/TeamCompactGroup";
 interface CompactRosterContentProps {
   data: OverlayData;
   theme?: ThemeTokens;
+  maxWidthOverride?: number | null;
+  reducedMotion?: boolean;
+  telemetryFrozen?: boolean;
 }
 
-export function CompactRosterContent({ data, theme: themeOverride }: CompactRosterContentProps) {
+export function CompactRosterContent({
+  data,
+  theme: themeOverride,
+  maxWidthOverride,
+  reducedMotion = false,
+  telemetryFrozen = false,
+}: CompactRosterContentProps) {
   const effectiveMode = resolveEffectiveDisplayMode(data);
   if (!effectiveMode) {
     return null;
@@ -47,7 +56,7 @@ export function CompactRosterContent({ data, theme: themeOverride }: CompactRost
     portraitSize: data.portraitSize || "md",
     cardSpacing: data.cardSpacing || "normal",
     textSize: data.textSize || "md",
-    maxOverlayWidth: data.maxOverlayWidth ?? null,
+    maxOverlayWidth: data.maxOverlayWidth ?? maxWidthOverride ?? null,
     maxOverlayHeight: data.maxOverlayHeight ?? null,
   });
 
@@ -98,6 +107,8 @@ export function CompactRosterContent({ data, theme: themeOverride }: CompactRost
             metrics={metrics}
             visibility={visibility}
             theme={theme}
+            reducedMotion={reducedMotion}
+            telemetryFrozen={telemetryFrozen}
           />
         ))}
       </div>
@@ -157,6 +168,8 @@ export function CompactRosterContent({ data, theme: themeOverride }: CompactRost
           canvasPreset={data.canvasPreset || "1080p"}
           manualColumns={data.gridColumns ?? null}
           theme={theme}
+          reducedMotion={reducedMotion}
+          telemetryFrozen={telemetryFrozen}
         />
       ))}
     </div>

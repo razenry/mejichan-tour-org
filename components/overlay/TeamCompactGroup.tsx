@@ -21,6 +21,8 @@ interface TeamCompactGroupProps {
   canvasPreset?: "1080p" | "720p" | "vertical";
   manualColumns?: number | null;
   theme: ThemeTokens;
+  reducedMotion?: boolean;
+  telemetryFrozen?: boolean;
 }
 
 export const TeamCompactGroup = memo(function TeamCompactGroup({
@@ -34,6 +36,8 @@ export const TeamCompactGroup = memo(function TeamCompactGroup({
   canvasPreset,
   manualColumns,
   theme,
+  reducedMotion = false,
+  telemetryFrozen = false,
 }: TeamCompactGroupProps) {
   if (team.participants.length === 0) {
     return null;
@@ -163,6 +167,8 @@ export const TeamCompactGroup = memo(function TeamCompactGroup({
             visibility={visibility}
             theme={theme}
             accentColorOverride={showTeamColor ? team.teamColor : null}
+            reducedMotion={reducedMotion}
+            telemetryFrozen={telemetryFrozen}
           />
         ))}
       </div>

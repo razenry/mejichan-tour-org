@@ -6,8 +6,10 @@ import { RealTimePositionBoard } from "@/components/overlay/RealTimePositionBoar
 import {
   extractMatchParticipants,
   getAlignmentClasses,
+  getCanvasDimensions,
   resolveEffectiveDisplayMode,
 } from "@/lib/overlayLayout";
+import { computePositionBoardLayout } from "@/lib/positionBoardLayout";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
 import { resolveOverlayAnimation } from "@/lib/animations";
 import { decodeRoomGroundCondition, decodeRoomWeather } from "@/lib/umaImages";
@@ -58,14 +60,32 @@ export function LiveOverlay({ data, connectionStatus = "connected" }: LiveOverla
 
   // Race Roster Stability Exception: anim.idleEnabled is ALWAYS false for Live Race
   const anim = resolveOverlayAnimation(data, "live");
+  const reducedMotion = !anim.transitionsEnabled || Boolean(data.reducedMotion);
+  const isFrozen =
+    connectionStatus === "error" ||
+    data.liveRace?.status === "DISCONNECTED" ||
+    Boolean(data.liveRace?.stale);
 
-  const hasBoardEntries =
-    (data.liveRace?.runners?.length ?? 0) > 0 || participants.length > 0;
+  const liveRunnerCount = data.liveRace?.runners?.length ?? 0;
+  const boardCount = Math.min(18, liveRunnerCount > 0 ? liveRunnerCount : participants.length);
+  const hasBoardEntries = boardCount > 0;
   const rosterAlignRight = (data.overlayAlign || "").endsWith("right");
+
+  const { width: canvasWidth } = getCanvasDimensions(data.canvasPreset || "1080p");
+  const boardLayout = computePositionBoardLayout(boardCount, {
+    is720p,
+    isVertical: data.canvasPreset === "vertical",
+  });
+  const horizontalPad = is720p ? 40 : 56;
+  const rosterMaxWidthOverride = hasBoardEntries
+    ? Math.max(320, canvasWidth - horizontalPad - boardLayout.boardWidth - 20)
+    : undefined;
 
   return (
     <div
       data-animations={anim.transitionsEnabled ? "on" : "off"}
+      data-reduced-motion={reducedMotion ? "true" : "false"}
+      data-telemetry-frozen={isFrozen ? "true" : "false"}
       data-idle="off"
       data-float="off"
       data-race-roster="stable"
@@ -77,7 +97,11 @@ export function LiveOverlay({ data, connectionStatus = "connected" }: LiveOverla
     >
       {/* Top Broadcast Strip */}
       {(showHeader || showTrack) && (
-        <div className="w-full flex justify-between items-start gap-3">
+        <div
+          className={`w-full flex justify-between items-start gap-3 ${
+            !reducedMotion ? "uma-live-strip-in" : ""
+          }`}
+        >
           {showHeader ? (
             <div
               className="inline-flex items-center gap-2.5 rounded-xl backdrop-blur-md"
@@ -227,8 +251,14 @@ export function LiveOverlay({ data, connectionStatus = "connected" }: LiveOverla
         {/* Layout A: Stable Roster Panel */}
         <div className={`min-w-0 flex ${align.justify} ${align.items}`}>
           {showRoster && effectiveMode && participants.length > 0 && (
-            <div className={anim.transitionsEnabled ? "uma-roster-once" : ""}>
-              <CompactRosterContent data={data} theme={theme} />
+            <div className={!reducedMotion ? "uma-roster-once" : ""}>
+              <CompactRosterContent
+                data={data}
+                theme={theme}
+                maxWidthOverride={rosterMaxWidthOverride}
+                reducedMotion={reducedMotion}
+                telemetryFrozen={isFrozen}
+              />
             </div>
           )}
         </div>
@@ -239,6 +269,7 @@ export function LiveOverlay({ data, connectionStatus = "connected" }: LiveOverla
             <RealTimePositionBoard
               data={data}
               connectionStatus={connectionStatus}
+              reducedMotion={reducedMotion}
             />
           )}
         </div>

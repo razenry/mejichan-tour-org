@@ -7,7 +7,7 @@ import type {
   TelemetryMessage,
   TelemetrySource,
 } from "@/lib/telemetry/schema";
-import type { ActiveRaceSkillEvent } from "@/lib/race-engine/status";
+import { RANK_DELTA_TTL_MS, type ActiveRaceSkillEvent } from "@/lib/race-engine/status";
 import type { z } from "zod";
 
 /**
@@ -587,6 +587,12 @@ function handleTelemetry(
         const g = Number(gateKey);
         const prevR = beforeRankByGate.get(g) ?? r.prevRank;
         const nextR = afterRankByGate.get(g) ?? null;
+        if (r.finished) {
+          if (r.rankDelta !== 0) {
+            updatedWithRankDelta[g] = { ...r, prevRank: nextR ?? prevR, rankDelta: 0 };
+          }
+          continue;
+        }
         if (prevR != null && nextR != null && prevR !== nextR) {
           updatedWithRankDelta[g] = {
             ...r,
@@ -598,6 +604,16 @@ function handleTelemetry(
           updatedWithRankDelta[g] = {
             ...r,
             prevRank: nextR,
+            rankDelta: 0,
+          };
+        } else if (
+          r.rankDelta !== 0 &&
+          r.rankChangedAtMs != null &&
+          receivedAtMs - r.rankChangedAtMs > RANK_DELTA_TTL_MS
+        ) {
+          updatedWithRankDelta[g] = {
+            ...r,
+            prevRank: nextR ?? r.prevRank,
             rankDelta: 0,
           };
         }
@@ -662,6 +678,7 @@ function handleTelemetry(
             finishSeq: finishCounter,
             curOrderAtFinish: message.curOrder ?? null,
             finishOrder: message.finishOrder ?? cur.finishOrder,
+            rankDelta: 0,
           },
         },
       };
@@ -687,8 +704,13 @@ function handleTelemetry(
           }
         }
       }
+      const clearedRunners: Record<number, RunnerState> = {};
+      for (const [gKey, r] of Object.entries(next.runners)) {
+        clearedRunners[Number(gKey)] = { ...r, rankDelta: 0 };
+      }
       next = {
         ...next,
+        runners: clearedRunners,
         reportedFinishOrder,
         status: "COMPLETED",
       };

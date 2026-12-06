@@ -7,7 +7,9 @@ export type RunnerStatusKind =
   | "skill_activation"
   | "recovery"
   | "stamina_problem"
-  | "duel";
+  | "duel"
+  | "overtake"
+  | "position_drop";
 
 export type RunnerStatusSeverity = "positive" | "warning" | "danger" | "info";
 
@@ -34,13 +36,100 @@ export interface RunnerStatusInput {
   prevFrame: RunnerFrame | null;
   finished: boolean;
   activeSkills?: ActiveRaceSkillEvent[];
+  rankDelta?: number;
+  rankChangedAtMs?: number | null;
 }
 
 export const SKILL_EFFECT_TTL_MS = 3500;
+export const RANK_DELTA_TTL_MS = 2800;
 export const ACCEL_THRESHOLD_MPS2 = 1.15;
 export const DECEL_THRESHOLD_MPS2 = -0.9;
 export const LOW_STAMINA_RATIO = 0.12;
 export const RECOVERY_HP_DELTA = 25;
+
+/** Visual display priority order (higher priority appears first; secondary statuses are preserved). */
+export const STATUS_PRIORITY_ORDER: readonly RunnerStatusKind[] = [
+  "skill_activation",
+  "acceleration",
+  "debuff",
+  "stamina_problem",
+  "recovery",
+  "slowdown",
+  "duel",
+  "overtake",
+  "position_drop",
+];
+
+const PRIORITY_INDEX = new Map<RunnerStatusKind, number>(
+  STATUS_PRIORITY_ORDER.map((k, idx) => [k, idx]),
+);
+
+export function sortRunnerStatusesByPriority(
+  statuses: readonly RunnerStatusEffect[],
+): RunnerStatusEffect[] {
+  return [...statuses].sort(
+    (a, b) =>
+      (PRIORITY_INDEX.get(a.kind) ?? 99) - (PRIORITY_INDEX.get(b.kind) ?? 99),
+  );
+}
+
+export interface StatusLegendItem {
+  kind: RunnerStatusKind;
+  symbol: string;
+  label: string;
+  description: string;
+}
+
+export const STATUS_LEGEND_ITEMS: readonly StatusLegendItem[] = [
+  {
+    kind: "skill_activation",
+    symbol: "✨",
+    label: "Skill Aktif",
+    description: "Uma sedang mengaktifkan skill.",
+  },
+  {
+    kind: "acceleration",
+    symbol: "⚡",
+    label: "Akselerasi",
+    description: "Uma sedang meningkatkan kecepatan.",
+  },
+  {
+    kind: "debuff",
+    symbol: "⚠️",
+    label: "Debuff",
+    description: "Uma terkena efek negatif.",
+  },
+  {
+    kind: "stamina_problem",
+    symbol: "🔻",
+    label: "Stamina",
+    description: "Uma mengalami masalah stamina.",
+  },
+  {
+    kind: "recovery",
+    symbol: "💚",
+    label: "Pemulihan",
+    description: "Uma sedang mengalami pemulihan.",
+  },
+  {
+    kind: "slowdown",
+    symbol: "↓",
+    label: "Melambat",
+    description: "Kecepatan Uma menurun.",
+  },
+  {
+    kind: "overtake",
+    symbol: "↑",
+    label: "Mendahului",
+    description: "Uma berhasil mendahului peserta lain.",
+  },
+  {
+    kind: "position_drop",
+    symbol: "↓",
+    label: "Turun Posisi",
+    description: "Posisi Uma mengalami penurunan.",
+  },
+];
 
 /**
  * Derives verified live status effects for a single runner from Hachimi/REA telemetry only.
@@ -196,5 +285,33 @@ export function deriveRunnerStatuses(
     });
   }
 
-  return statuses;
+  // Overtake / Position Drop (bounded strictly to RANK_DELTA_TTL_MS from actual rank transition)
+  if (
+    typeof input.rankDelta === "number" &&
+    input.rankDelta !== 0 &&
+    input.rankChangedAtMs != null &&
+    nowMs - input.rankChangedAtMs <= RANK_DELTA_TTL_MS
+  ) {
+    if (input.rankDelta > 0) {
+      statuses.push({
+        kind: "overtake",
+        label: "Mendahului",
+        shortLabel: "↑",
+        severity: "positive",
+        source: "rank_delta",
+        detail: `+${input.rankDelta} posisi`,
+      });
+    } else {
+      statuses.push({
+        kind: "position_drop",
+        label: "Turun Posisi",
+        shortLabel: "↓",
+        severity: "danger",
+        source: "rank_delta",
+        detail: `${input.rankDelta} posisi`,
+      });
+    }
+  }
+
+  return sortRunnerStatusesByPriority(statuses);
 }

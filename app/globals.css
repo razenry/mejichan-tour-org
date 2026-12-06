@@ -359,3 +359,190 @@ body:has(.overlay-transparent-root) {
   background: linear-gradient(90deg, transparent 0%, rgba(250, 204, 21, 0.28) 50%, transparent 100%);
   animation: umaSpeedStreak 1.35s linear infinite;
 }
+
+/* ========================================================================= */
+/* SMOOTH STATE-DRIVEN LIVE RACE OVERLAY MOTION DESIGN (OBS-OPTIMIZED)       */
+/* GPU-friendly transform/opacity transitions only; auto-stops when frozen   */
+/* ========================================================================= */
+
+@keyframes umaOvertakeFlash {
+  0% { box-shadow: 0 0 0 rgba(52, 211, 153, 0); }
+  25% { box-shadow: 0 0 18px rgba(52, 211, 153, 0.48), inset 0 0 12px rgba(16, 185, 129, 0.22); }
+  100% { box-shadow: 0 0 0 rgba(52, 211, 153, 0); }
+}
+
+@keyframes umaDropFlash {
+  0% { box-shadow: 0 0 0 rgba(251, 113, 133, 0); }
+  25% { box-shadow: 0 0 14px rgba(251, 113, 133, 0.36), inset 0 0 10px rgba(244, 63, 94, 0.16); }
+  100% { box-shadow: 0 0 0 rgba(251, 113, 133, 0); }
+}
+
+@keyframes umaRankPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+@keyframes umaStatusEnterPos {
+  0% { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.84); }
+  65% { opacity: 1; transform: translate3d(0, -1px, 0) scale(1.06); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes umaStatusEnterSkill {
+  0% { opacity: 0; transform: scale(0.76); filter: brightness(1.4); }
+  60% { opacity: 1; transform: scale(1.1); filter: brightness(1.25); }
+  100% { opacity: 1; transform: scale(1); filter: brightness(1); }
+}
+
+@keyframes umaStatusEnterNeg {
+  0% { opacity: 0; transform: translate3d(-3px, 0, 0) scale(0.88); }
+  35% { opacity: 1; transform: translate3d(2px, 0, 0) scale(1.05); }
+  65% { opacity: 1; transform: translate3d(-2px, 0, 0) scale(1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes umaRosterOvertake {
+  0% { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+  30% { box-shadow: 0 0 18px rgba(52, 211, 153, 0.45); }
+  100% { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+}
+
+@keyframes umaRosterDrop {
+  0% { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+  30% { box-shadow: 0 0 14px rgba(251, 113, 133, 0.35); }
+  100% { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+}
+
+.uma-lb-row {
+  transition:
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 260ms ease,
+    border-color 260ms ease,
+    box-shadow 300ms ease;
+  will-change: transform;
+}
+
+.uma-lb-row-overtake {
+  animation: umaOvertakeFlash 850ms ease-out 1 both;
+}
+
+.uma-lb-row-drop {
+  animation: umaDropFlash 750ms ease-out 1 both;
+}
+
+.uma-rank-pop {
+  display: inline-block;
+  animation: umaRankPop 300ms cubic-bezier(0.34, 1.32, 0.64, 1) 1 both;
+}
+
+.uma-status-enter-pos {
+  animation: umaStatusEnterPos 260ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+}
+
+.uma-status-enter-skill {
+  animation: umaStatusEnterSkill 320ms cubic-bezier(0.34, 1.32, 0.64, 1) 1 both;
+}
+
+.uma-status-enter-neg {
+  animation: umaStatusEnterNeg 320ms ease-out 1 both;
+}
+
+.uma-roster-card {
+  transition: border-color 280ms ease, background-color 280ms ease, box-shadow 320ms ease;
+}
+
+.uma-roster-card-overtake {
+  animation: umaRosterOvertake 850ms ease-out 1 both;
+}
+
+.uma-roster-card-drop {
+  animation: umaRosterDrop 750ms ease-out 1 both;
+}
+
+.uma-roster-portrait {
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 300ms ease, border-color 280ms ease;
+}
+
+.uma-roster-portrait-active {
+  transform: scale(1.05);
+}
+
+.uma-live-strip-in {
+  animation: umaSlideIn 340ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uma-lb-row {
+    transition: none !important;
+    will-change: auto;
+  }
+  .uma-lb-row-overtake,
+  .uma-lb-row-drop,
+  .uma-rank-pop,
+  .uma-status-enter-pos,
+  .uma-status-enter-skill,
+  .uma-status-enter-neg,
+  .uma-roster-card-overtake,
+  .uma-roster-card-drop,
+  .uma-live-strip-in,
+  .uma-accel-pulse,
+  .uma-speed-streak {
+    animation: none !important;
+  }
+  .uma-roster-card,
+  .uma-roster-portrait {
+    transition: none !important;
+  }
+}
+
+[data-animations="off"] .uma-lb-row,
+[data-reduced-motion="true"] .uma-lb-row,
+[data-telemetry-frozen="true"] .uma-lb-row {
+  transition: none !important;
+  will-change: auto;
+}
+
+[data-animations="off"] .uma-lb-row-overtake,
+[data-animations="off"] .uma-lb-row-drop,
+[data-animations="off"] .uma-rank-pop,
+[data-animations="off"] .uma-status-enter-pos,
+[data-animations="off"] .uma-status-enter-skill,
+[data-animations="off"] .uma-status-enter-neg,
+[data-animations="off"] .uma-roster-card-overtake,
+[data-animations="off"] .uma-roster-card-drop,
+[data-animations="off"] .uma-live-strip-in,
+[data-animations="off"] .uma-accel-pulse,
+[data-animations="off"] .uma-speed-streak,
+[data-reduced-motion="true"] .uma-lb-row-overtake,
+[data-reduced-motion="true"] .uma-lb-row-drop,
+[data-reduced-motion="true"] .uma-rank-pop,
+[data-reduced-motion="true"] .uma-status-enter-pos,
+[data-reduced-motion="true"] .uma-status-enter-skill,
+[data-reduced-motion="true"] .uma-status-enter-neg,
+[data-reduced-motion="true"] .uma-roster-card-overtake,
+[data-reduced-motion="true"] .uma-roster-card-drop,
+[data-reduced-motion="true"] .uma-live-strip-in,
+[data-reduced-motion="true"] .uma-accel-pulse,
+[data-reduced-motion="true"] .uma-speed-streak,
+[data-telemetry-frozen="true"] .uma-lb-row-overtake,
+[data-telemetry-frozen="true"] .uma-lb-row-drop,
+[data-telemetry-frozen="true"] .uma-rank-pop,
+[data-telemetry-frozen="true"] .uma-status-enter-pos,
+[data-telemetry-frozen="true"] .uma-status-enter-skill,
+[data-telemetry-frozen="true"] .uma-status-enter-neg,
+[data-telemetry-frozen="true"] .uma-roster-card-overtake,
+[data-telemetry-frozen="true"] .uma-roster-card-drop,
+[data-telemetry-frozen="true"] .uma-accel-pulse,
+[data-telemetry-frozen="true"] .uma-speed-streak {
+  animation: none !important;
+}
+
+[data-animations="off"] .uma-roster-card,
+[data-animations="off"] .uma-roster-portrait,
+[data-reduced-motion="true"] .uma-roster-card,
+[data-reduced-motion="true"] .uma-roster-portrait,
+[data-telemetry-frozen="true"] .uma-roster-card,
+[data-telemetry-frozen="true"] .uma-roster-portrait {
+  transition: none !important;
+}
