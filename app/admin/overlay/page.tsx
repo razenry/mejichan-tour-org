@@ -195,6 +195,14 @@ const OVERLAY_SOURCES: PreviewTarget[] = [
     resolution: "Auto / Bottom",
   },
   {
+    key: "positions",
+    label: "Widget: Position Board",
+    desc: "Papan posisi realtime terpisah (No. Identitas + Rank + Efek Status)",
+    path: (id) => `/overlay/${id}/positions`,
+    kind: "widget",
+    resolution: "Auto / Right",
+  },
+  {
     key: "header",
     label: "Widget: Header",
     desc: "Hanya banner nama turnamen, match & Room ID",

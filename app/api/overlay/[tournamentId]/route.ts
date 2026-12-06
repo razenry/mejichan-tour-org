@@ -4,8 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { OverlaySettingsUpdateSchema } from "@/lib/validations";
 import { spotlightConfigInclude } from "@/app/api/spotlight/route";
 import { realtimeHub } from "@/lib/events";
-import { raceSessionStore } from "@/lib/race-engine/sessionStore";
-import { liveStandings } from "@/lib/race-engine/state";
+import { raceSessionStore, serializeLiveRacePayload } from "@/lib/race-engine/sessionStore";
 import { getLatestOfficialResult } from "@/lib/race-engine/repository";
 import { computeStandings, normalizeScoringRules, type OfficialResult } from "@/lib/race-engine/results";
 import type { RoomParticipant } from "@/lib/telemetry/schema";
@@ -205,7 +204,8 @@ export async function GET(
     // If the operator already confirmed a room for this match and later left the lobby screen
     // (or the local server restarted), preserve the confirmed DB RoomSession snapshot so overlays
     // keep displaying the confirmed Mejichan roster smoothly.
-    const raceState = raceSessionStore.getState(tournamentId);
+    // Evaluate stale status before reading live payload so OBS sees disconnects promptly
+    const raceState = raceSessionStore.evaluateStaleInMemory(tournamentId);
     const activeMatchId = overlaySettings.currentMatchId ?? null;
     const liveConfirmedMatchesCurrent =
       raceState.room &&
@@ -286,25 +286,27 @@ export async function GET(
       }
     }
 
-    const liveRace = {
-      status: raceState.status,
-      simulated: raceState.simulated,
-      stale: raceState.stale,
-      raceKey: raceState.raceKey,
-      courseDistance: raceState.courseDistance,
-      standings: liveStandings(raceState),
-      runners: Object.values(raceState.runners).map((r) => ({
-        gate: r.identity.gate,
-        charaName: r.identity.charaName,
-        trainerName: r.identity.trainerName ?? null,
-        charaId: r.identity.charaId ?? null,
-        curOrder: r.frame?.curOrder ?? null,
-        distance: r.frame?.distance ?? null,
-        phase: r.frame?.phase ?? null,
-        finished: r.finished,
-        finishOrder: r.finishOrder,
-      })),
-    };
+    const liveRace = serializeLiveRacePayload(raceState);
+
+    const [gateMappings, latestArchive] = await Promise.all([
+      activeMatchId
+        ? prisma.gameIdentityMapping.findMany({
+            where: { matchId: activeMatchId },
+            orderBy: { gate: "asc" },
+            select: {
+              gate: true,
+              participantId: true,
+              detectedCharaName: true,
+              detectedTrainerName: true,
+              confirmed: true,
+            },
+          })
+        : Promise.resolve([]),
+      prisma.raceResultArchive.findFirst({
+        where: activeMatchId ? { matchId: activeMatchId } : { tournamentId },
+        orderBy: [{ raceDate: "desc" }, { createdAt: "desc" }],
+      }),
+    ]);
 
     const scoringRules = normalizeScoringRules(overlaySettings.tournament.scoringRules);
 
@@ -317,6 +319,8 @@ export async function GET(
         activeSpotlightConfig,
         confirmedRoom,
         liveRace,
+        gateMappings,
+        latestArchive,
         officialResult,
         nextMatch,
         standingsPreview,

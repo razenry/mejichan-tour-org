@@ -68,14 +68,66 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
 
   // Build unified #1 -> last finisher list across OfficialResult -> DB matchResults -> Provisional Live
   let resultOriginBadge = "NO RESULT";
-  let resultSourceKind: "official" | "db" | "provisional" | "empty" = "empty";
+  let resultSourceKind: "archive" | "official" | "db" | "provisional" | "empty" = "empty";
   let finishers: ResolvedFinisherRow[] = [];
 
   const matchParticipantsById = new Map(
     (match?.participants ?? []).map((p) => [p.id, p]),
   );
 
-  if (data.officialResult && data.officialResult.placements.length > 0) {
+  if (data.latestArchive && Array.isArray(data.latestArchive.entries) && data.latestArchive.entries.length > 0) {
+    resultSourceKind = "archive";
+    resultOriginBadge = `CATATAN HASIL PANITIA · RACE #${data.latestArchive.raceNumber}`;
+    finishers = [...data.latestArchive.entries]
+      .sort((a, b) => a.finalPosition - b.finalPosition || a.participantNumber - b.participantNumber)
+      .map((ent, idx) => {
+        const matchedNorm =
+          normalizedParticipants.find(
+            (np) =>
+              np.identityNumber === ent.participantNumber ||
+              (np.playerName.trim().toLowerCase() === ent.playerName.trim().toLowerCase() &&
+                np.uma?.characterName.trim().toLowerCase() === ent.umaName.trim().toLowerCase()),
+          ) ??
+          normalizedParticipants.find(
+            (np) =>
+              np.uma?.characterName.trim().toLowerCase() === ent.umaName.trim().toLowerCase(),
+          );
+        const art = resolveUmaImageUrls({
+          cardId: matchedNorm?.uma?.cardId ?? null,
+          charaId: matchedNorm?.uma?.charaId ?? null,
+          dbRenderImg: matchedNorm?.uma?.renderImg ?? null,
+          dbThumbImg: matchedNorm?.uma?.avatarImg ?? null,
+        });
+        const teamName = ent.teamName || matchedNorm?.teamName || ent.playerName;
+        return {
+          key: `arch-${idx}-${ent.participantNumber}-${ent.playerName}`,
+          rank: ent.finalPosition,
+          points: pointsFor(ent.finalPosition, scoringRules),
+          charaName: ent.umaName,
+          trainerName: ent.playerName,
+          outfitName: matchedNorm?.uma?.outfitName ?? null,
+          teamId: matchedNorm?.teamId ?? null,
+          teamName,
+          teamShortName: (matchedNorm?.teamShortName || teamName).toUpperCase(),
+          teamColor: matchedNorm?.teamColor || "#6366F1",
+          runningStyleLabel: matchedNorm?.runningStyle?.label ?? null,
+          time: ent.note || null,
+          portraitUrls:
+            matchedNorm?.uma?.portraitCandidates?.length
+              ? matchedNorm.uma.portraitCandidates
+              : art.portraitCandidates,
+          standeeUrls:
+            matchedNorm?.uma?.standeeCandidates?.length
+              ? matchedNorm.uma.standeeCandidates
+              : art.standeeCandidates,
+          rankScore: matchedNorm?.uma?.rankScore ?? null,
+          rankGrade: matchedNorm?.uma?.rank ?? null,
+          stats: matchedNorm?.uma?.stats ?? null,
+          aptitudes: matchedNorm?.uma?.aptitudes ?? null,
+          skills: matchedNorm?.uma?.skills ?? [],
+        };
+      });
+  } else if (data.officialResult && data.officialResult.placements.length > 0) {
     resultSourceKind = "official";
     resultOriginBadge = `OFFICIAL RESULT v${data.officialResult.version}`;
     finishers = [...data.officialResult.placements]
@@ -333,7 +385,11 @@ export function ResultOverlay({ data }: ResultOverlayProps) {
         subtitle={subtitle}
         rightContent={
           <BroadcastPill
-            variant={resultSourceKind === "official" ? "gold" : "info"}
+            variant={
+              resultSourceKind === "official" || resultSourceKind === "archive"
+                ? "gold"
+                : "info"
+            }
             is720p={is720p}
           >
             <Trophy className="w-3.5 h-3.5" />

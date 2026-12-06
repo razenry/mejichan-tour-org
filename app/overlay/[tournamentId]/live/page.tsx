@@ -10,12 +10,12 @@ export default function LiveOverlayPage({
   params: Promise<{ tournamentId: string }>;
 }) {
   const { tournamentId } = use(params);
-  const { data } = useOverlayRealtime(tournamentId);
+  const { data, connectionStatus } = useOverlayRealtime(tournamentId);
 
   if (!data) {
     return null; // transparent while loading in OBS
   }
 
-  return <LiveOverlay data={data} />;
+  return <LiveOverlay data={data} connectionStatus={connectionStatus} />;
 }
 

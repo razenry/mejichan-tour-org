@@ -11,6 +11,7 @@ import type {
 import type { RoomParticipant } from "@/lib/telemetry/schema";
 import type { PresentationMode, PreRaceBigThreeState } from "@/lib/race-engine/presentation";
 import type { OfficialResult } from "@/lib/race-engine/results";
+import type { RunnerStatusEffect } from "@/lib/race-engine/status";
 
 export interface SpotlightSkillDTO {
   id: string;
@@ -192,18 +193,70 @@ export interface LiveRaceOverlayDTO {
   stale: boolean;
   raceKey: string | null;
   courseDistance: number | null;
-  standings: Array<{ gate: number; rank: number; basis: "curOrder" | "distance" }>;
+  lastSeq?: number;
+  lastMessageAtMs?: number | null;
+  lastMessageSentAtMs?: number | null;
+  sourceKind?: string | null;
+  standings: Array<{
+    gate: number;
+    rank: number;
+    basis: "finishOrder" | "curOrder" | "distance";
+  }>;
   runners: Array<{
     gate: number;
     charaName: string;
     trainerName: string | null;
     charaId: number | null;
+    cardId?: number | null;
+    trainedCharaId?: number | null;
+    viewerId?: number | null;
     curOrder: number | null;
+    rawCurOrder?: number | null;
     distance: number | null;
+    speed?: number | null;
+    accel?: number | null;
+    hp?: number | null;
+    maxHp?: number | null;
     phase: string | null;
     finished: boolean;
     finishOrder: number | null;
+    isAccelerating?: boolean;
+    statuses?: RunnerStatusEffect[];
+    recentSkill?: { skillId: number; skillName?: string; effectCategory?: string } | null;
+    rankDelta?: number;
+    rankChangedAtMs?: number | null;
+    lastFrameSeq?: number | null;
+    lastFrameAtMs?: number | null;
   }>;
+}
+
+export interface RaceArchiveEntryDTO {
+  participantNumber: number;
+  gate?: number | null;
+  playerName: string;
+  umaName: string;
+  teamName?: string | null;
+  finalPosition: number;
+  telemetryRank?: number | null;
+  note?: string | null;
+}
+
+export interface RaceResultArchiveDTO {
+  id: string;
+  tournamentId: string;
+  matchId: string | null;
+  raceNumber: number;
+  raceTitle: string | null;
+  trackName: string | null;
+  raceType: string | null;
+  distance: number | null;
+  weather: string | null;
+  trackCondition: string | null;
+  raceDate: string;
+  recordedBy: string;
+  committeeNotes: string | null;
+  entries: RaceArchiveEntryDTO[];
+  createdAt: string;
 }
 
 export interface StandingsPreviewItemDTO {
@@ -244,6 +297,14 @@ export interface OverlayData {
   idleShowStandings?: boolean;
   confirmedRoom?: ConfirmedRoomOverlayDTO | null;
   liveRace?: LiveRaceOverlayDTO | null;
+  gateMappings?: Array<{
+    gate: number;
+    participantId: string;
+    detectedCharaName: string;
+    detectedTrainerName: string | null;
+    confirmed: boolean;
+  }>;
+  latestArchive?: RaceResultArchiveDTO | null;
   officialResult?: OfficialResult | null;
   nextMatch?: NextMatchSummaryDTO | null;
   standingsPreview?: StandingsPreviewItemDTO[];
@@ -505,6 +566,8 @@ export function useOverlayRealtime(tournamentId: string) {
   const connectedRef = useRef(false);
   const mountedRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
+  const lastLiveSeqRef = useRef<number>(-1);
+  const lastRaceKeyRef = useRef<string | null>(null);
 
   const fetchOverlay = useCallback(async () => {
     if (!tournamentId || inflight.current || !mountedRef.current) return;
@@ -529,7 +592,31 @@ export function useOverlayRealtime(tournamentId: string) {
       const json = JSON.parse(text);
       if (json.success) {
         lastText.current = text;
-        setData(json.data);
+        const incoming = json.data as OverlayData;
+        const incomingLive = incoming.liveRace;
+        if (incomingLive) {
+          const sameRace = incomingLive.raceKey === lastRaceKeyRef.current;
+          const incSeq = incomingLive.lastSeq ?? -1;
+          // Reject stale HTTP snapshot when SSE has already delivered a newer live frame
+          if (sameRace && incSeq >= 0 && incSeq < lastLiveSeqRef.current) {
+            setData((prev) =>
+              prev
+                ? {
+                    ...incoming,
+                    liveRace: prev.liveRace ?? incomingLive,
+                  }
+                : incoming,
+            );
+            return;
+          }
+          if (!sameRace) {
+            lastRaceKeyRef.current = incomingLive.raceKey ?? null;
+            lastLiveSeqRef.current = incSeq;
+          } else if (incSeq > lastLiveSeqRef.current) {
+            lastLiveSeqRef.current = incSeq;
+          }
+        }
+        setData(incoming);
       }
     } catch (err) {
       // Ignore expected aborts / transient network hiccups (e.g. HMR reload, iframe refresh, offline)
@@ -587,24 +674,52 @@ export function useOverlayRealtime(tournamentId: string) {
         try {
           const event = JSON.parse(e.data);
           if (!event || !mountedRef.current || event.type === "connected") return;
-          if (event.type === "race_frame" && event.payload?.standings) {
+          if (
+            (event.type === "race_frame" || event.type === "race_state_updated") &&
+            event.payload &&
+            Array.isArray(event.payload.standings)
+          ) {
+            const p = event.payload as LiveRaceOverlayDTO;
+            const sameRace = p.raceKey === lastRaceKeyRef.current;
+            const seq = typeof p.lastSeq === "number" ? p.lastSeq : -1;
+            if (sameRace && seq >= 0 && seq < lastLiveSeqRef.current) {
+              return; // Ignore out-of-order / delayed SSE packet
+            }
+            if (!sameRace) {
+              lastRaceKeyRef.current = p.raceKey ?? null;
+              lastLiveSeqRef.current = seq;
+            } else if (seq >= lastLiveSeqRef.current) {
+              lastLiveSeqRef.current = seq;
+            }
+
             setData((prev) =>
-              prev && prev.liveRace
+              prev
                 ? {
                     ...prev,
                     liveRace: {
-                      ...prev.liveRace,
-                      status: event.payload.status ?? prev.liveRace.status,
-                      courseDistance: event.payload.courseDistance ?? prev.liveRace.courseDistance,
-                      standings: event.payload.standings,
-                      runners: Array.isArray(event.payload.runners)
-                        ? event.payload.runners
-                        : prev.liveRace.runners,
+                      status: p.status ?? prev.liveRace?.status ?? "WAITING_FOR_GAME",
+                      simulated: p.simulated ?? prev.liveRace?.simulated ?? false,
+                      stale: p.stale ?? prev.liveRace?.stale ?? false,
+                      raceKey: p.raceKey ?? prev.liveRace?.raceKey ?? null,
+                      courseDistance:
+                        p.courseDistance ?? prev.liveRace?.courseDistance ?? null,
+                      lastSeq: p.lastSeq ?? prev.liveRace?.lastSeq,
+                      lastMessageAtMs:
+                        p.lastMessageAtMs ?? prev.liveRace?.lastMessageAtMs,
+                      lastMessageSentAtMs:
+                        p.lastMessageSentAtMs ?? prev.liveRace?.lastMessageSentAtMs,
+                      sourceKind: p.sourceKind ?? prev.liveRace?.sourceKind,
+                      standings: p.standings,
+                      runners: Array.isArray(p.runners)
+                        ? p.runners
+                        : prev.liveRace?.runners ?? [],
                     },
                   }
                 : prev,
             );
-            return;
+            if (event.type === "race_frame") {
+              return;
+            }
           }
           scheduleFetch();
         } catch {
@@ -622,12 +737,12 @@ export function useOverlayRealtime(tournamentId: string) {
       }
     }
 
-    // Safety net only: fast while SSE is down, very slow while SSE is healthy.
+    // Safety net only: fast while SSE is down, periodic stale check while connected.
     let ticks = 0;
     const safety = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       ticks += 1;
-      const every = connectedRef.current ? 30 : 4;
+      const every = connectedRef.current ? 10 : 3;
       if (ticks >= every) {
         ticks = 0;
         void fetchOverlay();

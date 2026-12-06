@@ -2,27 +2,32 @@
 
 import type { OverlayData } from "@/lib/useOverlayRealtime";
 import { CompactRosterContent } from "@/components/overlay/CompactRosterContent";
+import { RealTimePositionBoard } from "@/components/overlay/RealTimePositionBoard";
 import {
   extractMatchParticipants,
   getAlignmentClasses,
-  getGateBadgeStyle,
   resolveEffectiveDisplayMode,
 } from "@/lib/overlayLayout";
 import { hexToRgba, resolveThemeTokens } from "@/lib/themes";
 import { resolveOverlayAnimation } from "@/lib/animations";
-import {
-  decodeRoomGroundCondition,
-  decodeRoomWeather,
-  resolveUmaImageUrls,
-} from "@/lib/umaImages";
-import { UmaArtwork } from "@/components/overlay/UmaArtwork";
+import { decodeRoomGroundCondition, decodeRoomWeather } from "@/lib/umaImages";
 import { Trophy, Flame, Radio } from "lucide-react";
 
 interface LiveOverlayProps {
   data: OverlayData;
+  connectionStatus?: "connected" | "connecting" | "error";
 }
 
-export function LiveOverlay({ data }: LiveOverlayProps) {
+/**
+ * LIVE RACE HUD
+ *
+ * Strictly separates TWO distinct simultaneous layouts while keeping center gameplay 100% transparent:
+ *  A. Roster Layout (`CompactRosterContent`): stable card grid with consistent Identity No., Player,
+ *     Uma Name, Character+Costume artwork, current live rank, status icons, and Team info.
+ *  B. Real-Time Position Board (`RealTimePositionBoard`): docked leaderboard showing ONLY consistent
+ *     2-digit Identity Numbers + ordinal live ranks + smooth overtake transitions + status FX.
+ */
+export function LiveOverlay({ data, connectionStatus = "connected" }: LiveOverlayProps) {
   const match = data.currentMatch;
   const tournament = data.tournament;
   const confirmedRoom = data.confirmedRoom ?? null;
@@ -54,66 +59,9 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
   // Race Roster Stability Exception: anim.idleEnabled is ALWAYS false for Live Race
   const anim = resolveOverlayAnimation(data, "live");
 
-  const liveRunners = data.liveRace?.runners ?? [];
-  const hasLiveTelemetry = Boolean(data.liveRace && liveRunners.length > 0);
-
-  // Merge live telemetry runners with standings rank & participant artwork/trainer info
-  const standingsByGate = new Map(
-    (data.liveRace?.standings ?? []).map((s) => [s.gate, s]),
-  );
-
-  const sortedLiveEntries = liveRunners
-    .map((runner) => {
-      const standing = standingsByGate.get(runner.gate);
-      const matchedParticipant =
-        participants.find((p) => p.gateNumber === runner.gate) ??
-        participants.find(
-          (p) =>
-            runner.charaName &&
-            p.uma?.characterName.trim().toLowerCase() === runner.charaName.trim().toLowerCase() &&
-            (!runner.trainerName ||
-              p.playerName.trim().toLowerCase() === runner.trainerName.trim().toLowerCase()),
-        ) ??
-        participants.find(
-          (p) =>
-            runner.charaName &&
-            p.uma?.characterName.trim().toLowerCase() === runner.charaName.trim().toLowerCase(),
-        );
-
-      const resolvedArt = resolveUmaImageUrls({
-        cardId: matchedParticipant?.uma?.cardId ?? null,
-        charaId: matchedParticipant?.uma?.charaId ?? runner.charaId ?? null,
-        dbThumbImg: matchedParticipant?.uma?.avatarImg ?? null,
-        dbRenderImg: matchedParticipant?.uma?.renderImg ?? null,
-      });
-
-      const liveRank =
-        runner.finishOrder && runner.finishOrder > 0
-          ? runner.finishOrder
-          : standing?.rank ?? runner.curOrder ?? runner.gate;
-
-      return {
-        gate: runner.gate,
-        liveRank,
-        charaName:
-          matchedParticipant?.uma?.characterName ||
-          runner.charaName ||
-          `Gate ${runner.gate}`,
-        trainerName:
-          matchedParticipant?.playerName || runner.trainerName || "Trainer",
-        teamColor: matchedParticipant?.teamColor || theme.primaryDeep,
-        runningStyleShort: matchedParticipant?.runningStyle?.shortLabel ?? null,
-        distance: runner.distance,
-        finished: runner.finished,
-        portraitUrls:
-          matchedParticipant?.uma?.portraitCandidates?.length
-            ? matchedParticipant.uma.portraitCandidates
-            : resolvedArt.portraitCandidates,
-      };
-    })
-    .sort((a, b) => a.liveRank - b.liveRank || a.gate - b.gate);
-
-  const useTwoColLiveTower = sortedLiveEntries.length > 9;
+  const hasBoardEntries =
+    (data.liveRace?.runners?.length ?? 0) > 0 || participants.length > 0;
+  const rosterAlignRight = (data.overlayAlign || "").endsWith("right");
 
   return (
     <div
@@ -127,7 +75,7 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
         padding: is720p ? "14px 20px" : "20px 28px",
       }}
     >
-      {/* Top Broadcast Strip (compact, content-sized widgets on left & right) */}
+      {/* Top Broadcast Strip */}
       {(showHeader || showTrack) && (
         <div className="w-full flex justify-between items-start gap-3">
           {showHeader ? (
@@ -269,167 +217,31 @@ export function LiveOverlay({ data }: LiveOverlayProps) {
         </div>
       )}
 
-      {/* Docked Content Area (Center stays 100% transparent for gameplay) */}
+      {/* Dual Docked Area (Layout A: Roster + Layout B: Real-Time Position Board), Center 100% Transparent */}
       <div
         data-race-roster="stable"
-        className={`flex-1 min-h-0 w-full flex ${align.justify} ${align.items} pt-3`}
+        className={`flex-1 min-h-0 w-full flex items-end justify-between gap-4 pt-3 ${
+          rosterAlignRight ? "flex-row-reverse" : "flex-row"
+        }`}
       >
-        {showRoster && hasLiveTelemetry ? (
-          /* Real-Time Compact Position Tower (with Uma Photo + Player/Trainer Name) */
-          <div
-            className="rounded-2xl backdrop-blur-md overflow-hidden"
-            style={{
-              width: useTwoColLiveTower
-                ? is720p
-                  ? "520px"
-                  : "600px"
-                : is720p
-                  ? "300px"
-                  : "348px",
-              backgroundColor: "rgba(9, 8, 13, 0.9)",
-              border: "1.5px solid rgba(42, 37, 61, 0.95)",
-              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.55)",
-            }}
-          >
-            <div className="px-3 py-2 flex items-center justify-between border-b border-white/[0.08] bg-[#12101A]">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="text-[10px] font-black font-display uppercase tracking-widest text-amber-300">
-                  LIVE POSITIONS
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {data.liveRace?.courseDistance && (
-                  <span className="text-[10px] font-mono font-bold text-white/60">
-                    {data.liveRace.courseDistance}m
-                  </span>
-                )}
-                {data.liveRace?.simulated && (
-                  <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase bg-amber-500/20 text-amber-300 border border-amber-400/40">
-                    SIM
-                  </span>
-                )}
-                {data.liveRace?.stale && (
-                  <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase bg-red-500/20 text-red-300 border border-red-400/40">
-                    STALE
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div
-              className={`p-2 ${
-                useTwoColLiveTower ? "grid grid-cols-2 gap-1.5" : "flex flex-col gap-1"
-              }`}
-            >
-              {sortedLiveEntries.map((entry) => {
-                const gateStyle = getGateBadgeStyle(entry.gate);
-                const isFirst = entry.liveRank === 1;
-                const isTop3 = entry.liveRank >= 1 && entry.liveRank <= 3;
-
-                return (
-                  <div
-                    key={entry.gate}
-                    className="px-2 py-1 rounded-xl flex items-center gap-2 min-w-0"
-                    style={{
-                      backgroundColor: isFirst
-                        ? "rgba(250, 204, 21, 0.14)"
-                        : isTop3
-                          ? "rgba(255, 255, 255, 0.05)"
-                          : "rgba(255, 255, 255, 0.025)",
-                      border: isFirst
-                        ? "1px solid rgba(250, 204, 21, 0.48)"
-                        : "1px solid rgba(255, 255, 255, 0.06)",
-                    }}
-                  >
-                    <span
-                      className="w-5 text-center font-mono font-black shrink-0"
-                      style={{
-                        fontSize: is720p ? "11px" : "12px",
-                        color: isFirst
-                          ? "#FACC15"
-                          : entry.liveRank === 2
-                            ? "#E2E8F0"
-                            : entry.liveRank === 3
-                              ? "#FB923C"
-                              : "rgba(255,255,255,0.55)",
-                      }}
-                    >
-                      {entry.liveRank}
-                    </span>
-
-                    <span
-                      className="w-5 h-5 rounded flex items-center justify-center font-mono text-[10px] font-black shrink-0"
-                      style={{
-                        backgroundColor: gateStyle.bg,
-                        color: gateStyle.text,
-                        border: `1px solid ${gateStyle.border}`,
-                      }}
-                    >
-                      {entry.gate}
-                    </span>
-
-                    <div
-                      className={`${
-                        is720p ? "w-6 h-6" : "w-7 h-7"
-                      } rounded-full overflow-hidden border border-white/15 bg-black/50 shrink-0`}
-                    >
-                      <UmaArtwork
-                        urls={entry.portraitUrls}
-                        alt={entry.charaName}
-                        className="w-full h-full object-cover object-top"
-                        fallback={
-                          <div className="w-full h-full flex items-center justify-center text-[9px] font-black text-white/60">
-                            {entry.gate}
-                          </div>
-                        }
-                      />
-                    </div>
-
-                    <div className="min-w-0 flex-1 leading-tight">
-                      <div className="flex items-center gap-1 min-w-0">
-                        <span
-                          className="font-bold text-white truncate"
-                          style={{ fontSize: is720p ? "11px" : "12px" }}
-                        >
-                          {entry.charaName}
-                        </span>
-                        {entry.runningStyleShort && (
-                          <span className="text-[8px] font-black px-1 py-0.2 rounded bg-white/10 text-white/75 shrink-0">
-                            {entry.runningStyleShort}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10px] font-semibold text-white/60 truncate">
-                        {entry.trainerName}
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 text-right">
-                      {entry.finished ? (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-mono text-[9px] font-black">
-                          FIN
-                        </span>
-                      ) : typeof entry.distance === "number" ? (
-                        <span className="font-mono text-[10px] font-bold text-white/55">
-                          {Math.round(entry.distance)}m
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
-          showRoster &&
-          effectiveMode &&
-          participants.length > 0 && (
+        {/* Layout A: Stable Roster Panel */}
+        <div className={`min-w-0 flex ${align.justify} ${align.items}`}>
+          {showRoster && effectiveMode && participants.length > 0 && (
             <div className={anim.transitionsEnabled ? "uma-roster-once" : ""}>
               <CompactRosterContent data={data} theme={theme} />
             </div>
-          )
-        )}
+          )}
+        </div>
+
+        {/* Layout B: Real-Time Position Board */}
+        <div className="shrink-0 flex items-end">
+          {hasBoardEntries && (
+            <RealTimePositionBoard
+              data={data}
+              connectionStatus={connectionStatus}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import type {
   RoomTrainedCharaAptitudes,
   RoomTrainedCharaSkill,
 } from "@/lib/telemetry/schema";
+import type { RunnerStatusEffect } from "@/lib/race-engine/status";
 import { getTrainerFallbackColor, resolveUmaImageUrls } from "@/lib/umaImages";
 import { computeTotalStats, sortUmaSkills } from "@/lib/umaAnalysis";
 
@@ -136,6 +137,17 @@ export interface NormalizedParticipant {
   teamOrder: number;
   order: number;
   gateNumber: number | null;
+  identityNumber?: number;
+  identityCode?: string;
+  liveRank?: number | null;
+  liveBasis?: "finishOrder" | "curOrder" | "distance" | null;
+  liveRankDelta?: number;
+  liveFinished?: boolean;
+  liveDistance?: number | null;
+  liveSpeed?: number | null;
+  liveAccel?: number | null;
+  isAccelerating?: boolean;
+  liveStatuses?: RunnerStatusEffect[];
   runningStyle: RunningStyleMeta | null;
   source?: "mejichan" | "manual";
   uma: {
@@ -350,9 +362,26 @@ export function extractMatchParticipants(data: OverlayData): {
             const charaKey = normalizeNameKey(charaName);
             const manualMeta = manualUmaByCharaName.get(charaKey);
 
-            // Attempt to match live race gate number by (charaName + trainerName) or charaId
+            // Attempt to match live race gate number deterministically:
+            // 1) (viewerId + trainedCharaId), 2) (viewerId + cardId), 3) (trainerName + charaName)
             const matchedRunner = liveRunners.find((r) => {
               if (usedLiveGates.has(r.gate)) return false;
+              if (
+                trainer.viewerId &&
+                r.viewerId === trainer.viewerId &&
+                tc.trainedCharaId &&
+                r.trainedCharaId === tc.trainedCharaId
+              ) {
+                return true;
+              }
+              if (
+                trainer.viewerId &&
+                r.viewerId === trainer.viewerId &&
+                tc.cardId &&
+                r.cardId === tc.cardId
+              ) {
+                return true;
+              }
               const sameTrainer =
                 !r.trainerName || normalizeNameKey(r.trainerName) === trainerKey;
               const sameCharaName = normalizeNameKey(r.charaName) === charaKey;
@@ -476,7 +505,7 @@ export function extractMatchParticipants(data: OverlayData): {
       });
 
       const clamped = mejichanList.slice(0, 18);
-      return buildParticipantsResult(clamped);
+      return buildParticipantsResult(clamped, data);
     }
   }
 
@@ -634,18 +663,84 @@ export function extractMatchParticipants(data: OverlayData): {
     });
   }
 
-  return buildParticipantsResult(list.slice(0, 18));
+  return buildParticipantsResult(list.slice(0, 18), data);
 }
 
-function buildParticipantsResult(clamped: NormalizedParticipant[]): {
+function buildParticipantsResult(
+  clamped: NormalizedParticipant[],
+  data: OverlayData,
+): {
   participants: NormalizedParticipant[];
   teams: TeamGroupData[];
 } {
-  const sortedIndividual = [...clamped].sort(sortByGateOrOrder);
+  const gateMappings = data.gateMappings ?? [];
+  const mappingByParticipant = new Map(
+    gateMappings.map((m) => [m.participantId, m.gate]),
+  );
+  const liveRunners = data.liveRace?.runners ?? [];
+  const standingsByGate = new Map(
+    (data.liveRace?.standings ?? []).map((s) => [s.gate, s]),
+  );
+  const runnerByGate = new Map(liveRunners.map((r) => [r.gate, r]));
+
+  const usedIds = new Set<number>();
+  for (const p of clamped) {
+    const mappedGate = mappingByParticipant.get(p.id) ?? p.gateNumber;
+    if (mappedGate && mappedGate >= 1 && mappedGate <= 18) {
+      usedIds.add(mappedGate);
+    }
+  }
+  let nextFallback = 1;
+  const allocateFallback = () => {
+    while (usedIds.has(nextFallback) && nextFallback <= 18) {
+      nextFallback += 1;
+    }
+    const assigned = Math.min(18, nextFallback);
+    usedIds.add(assigned);
+    return assigned;
+  };
+
+  const enriched = clamped.map((p) => {
+    const confirmedGate = mappingByParticipant.get(p.id) ?? p.gateNumber;
+    const identityNumber =
+      confirmedGate && confirmedGate >= 1 && confirmedGate <= 18
+        ? confirmedGate
+        : allocateFallback();
+    const identityCode = String(identityNumber).padStart(2, "0");
+
+    const liveGate = p.gateNumber ?? mappingByParticipant.get(p.id) ?? null;
+    const matchedRunner =
+      (liveGate != null ? runnerByGate.get(liveGate) : undefined) ??
+      liveRunners.find(
+        (r) =>
+          p.uma?.characterName &&
+          normalizeNameKey(r.charaName) === normalizeNameKey(p.uma.characterName) &&
+          (!r.trainerName || normalizeNameKey(r.trainerName) === normalizeNameKey(p.playerName)),
+      );
+    const st = matchedRunner ? standingsByGate.get(matchedRunner.gate) : undefined;
+
+    return {
+      ...p,
+      gateNumber: confirmedGate ?? matchedRunner?.gate ?? p.gateNumber,
+      identityNumber,
+      identityCode,
+      liveRank: st?.rank ?? matchedRunner?.finishOrder ?? matchedRunner?.curOrder ?? null,
+      liveBasis: st?.basis ?? null,
+      liveRankDelta: matchedRunner?.rankDelta ?? 0,
+      liveFinished: matchedRunner?.finished ?? false,
+      liveDistance: matchedRunner?.distance ?? null,
+      liveSpeed: matchedRunner?.speed ?? null,
+      liveAccel: matchedRunner?.accel ?? null,
+      isAccelerating: matchedRunner?.isAccelerating ?? false,
+      liveStatuses: matchedRunner?.statuses ?? [],
+    };
+  });
+
+  const sortedIndividual = [...enriched].sort(sortByGateOrOrder);
 
   // Group by team (never reserve empty team containers for teams with 0 participants)
   const groupMap = new Map<string, TeamGroupData>();
-  for (const p of clamped) {
+  for (const p of enriched) {
     const key = p.teamId || "__unassigned__";
     let group = groupMap.get(key);
     if (!group) {

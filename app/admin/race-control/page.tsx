@@ -8,7 +8,10 @@ import { DashboardSkeleton, ErrorState } from "@/components/ui/Skeleton";
 import type { BigThreeSlot, OperatorWorkflowStatus, PresentationMode, PreRaceBigThreeState } from "@/lib/race-engine/presentation";
 import type { ScoringRules } from "@/lib/race-engine/results";
 import type { DetectedRoomState } from "@/lib/race-engine/state";
-import type { RoomParticipant } from "@/lib/telemetry/schema";
+import type { RoomParticipant, RunnerFrame } from "@/lib/telemetry/schema";
+import { deriveRunnerStatuses, type ActiveRaceSkillEvent } from "@/lib/race-engine/status";
+import type { RaceArchiveEntryDTO, RaceResultArchiveDTO } from "@/lib/useOverlayRealtime";
+import { formatOrdinal } from "@/components/overlay/RealTimePositionBoard";
 import { normalizeRunningStyle } from "@/lib/overlayLayout";
 import { getTrainerFallbackColor, resolveUmaImageUrls } from "@/lib/umaImages";
 import { UmaArtwork } from "@/components/overlay/UmaArtwork";
@@ -20,17 +23,18 @@ import {
 } from "@/lib/umaAnalysis";
 import {
   Activity,
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
-  Award,
+  Bug,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Crown,
+  Download,
   Edit3,
   ExternalLink,
   Eye,
+  FileText,
   Link2,
   Lock,
   Monitor,
@@ -41,11 +45,9 @@ import {
   ShieldAlert,
   Shuffle,
   Sparkles,
-  Trophy,
   User,
   Wifi,
   WifiOff,
-  XCircle,
 } from "lucide-react";
 
 interface MatchParticipantDTO {
@@ -108,6 +110,7 @@ interface RaceSnapshotDTO {
   focusedResultRank?: number | null;
   bigThreeRevealStep?: number | null;
   workflow: OperatorWorkflowStatus;
+  archives?: RaceResultArchiveDTO[];
   persistedConfirmedRoom?: {
     roomId: string;
     roomName: string | null;
@@ -134,29 +137,35 @@ interface RaceSnapshotDTO {
     lastMessageAtMs: number | null;
     stale: boolean;
     finishCounter: number;
+    reportedFinishOrder?: number[] | null;
     counters: { duplicates: number; outOfOrder: number; gaps: number; rejected: number };
     runners: Record<
       number,
       {
-        identity: { gate: number; charaName: string; trainerName?: string; charaId?: number; viewerId?: number };
-        frame: {
-          distance?: number;
-          speed?: number;
-          hp?: number;
-          maxHp?: number;
-          phase?: string;
-          curOrder?: number;
-          finishOrder?: number;
-        } | null;
+        identity: {
+          gate: number;
+          charaName: string;
+          trainerName?: string;
+          charaId?: number;
+          cardId?: number;
+          trainedCharaId?: number;
+          viewerId?: number;
+        };
+        frame: RunnerFrame | null;
+        prevFrame?: RunnerFrame | null;
+        lastFrameSeq?: number | null;
+        lastFrameAtMs?: number | null;
+        rankDelta?: number;
         finished: boolean;
         finishSeq: number | null;
         finishOrder: number | null;
         usedSkillIds: number[];
+        activeSkills?: ActiveRaceSkillEvent[];
       }
     >;
     timeline: Array<{ kind: string; atMs: number; gate?: number; detail?: string }>;
   };
-  standings: Array<{ gate: number; rank: number; basis: "curOrder" | "distance" }>;
+  standings: Array<{ gate: number; rank: number; basis: "finishOrder" | "curOrder" | "distance" }>;
   provisional: {
     status: "PROVISIONAL";
     source: string;
@@ -245,9 +254,22 @@ export default function RaceControlPage() {
 
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionReason, setCorrectionReason] = useState("");
+  const [debugPositionOpen, setDebugPositionOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Manual Race Result Recording & PDF Documentation state (non-standings archive)
+  const [editingArchiveId, setEditingArchiveId] = useState<string | null>(null);
+  const [archiveRaceNumber, setArchiveRaceNumber] = useState<number>(1);
+  const [archiveRaceTitle, setArchiveRaceTitle] = useState("");
+  const [archiveTrackName, setArchiveTrackName] = useState("");
+  const [archiveDistance, setArchiveDistance] = useState<string>("");
+  const [archiveDate, setArchiveDate] = useState(() =>
+    new Date().toISOString().slice(0, 16),
+  );
+  const [archiveNotes, setArchiveNotes] = useState("");
+  const [archiveEntries, setArchiveEntries] = useState<RaceArchiveEntryDTO[]>([]);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; msg: string } | null>(null);
 
   const lastSnapshotTextRef = useRef("");
@@ -282,7 +304,7 @@ export default function RaceControlPage() {
 
   useEffect(() => {
     if (activeMatch && !roomMatchChoice) {
-      setRoomMatchChoice(activeMatch.id);
+      queueMicrotask(() => setRoomMatchChoice(activeMatch.id));
     }
   }, [activeMatch, roomMatchChoice]);
 
@@ -329,14 +351,18 @@ export default function RaceControlPage() {
   }, [activeTournament, activeMatch]);
 
   useEffect(() => {
-    void checkAuth();
+    queueMicrotask(() => {
+      void checkAuth();
+    });
   }, [checkAuth]);
 
   // SSE-driven realtime sync with coalesced refresh + low-overhead safety poll
   useEffect(() => {
     if (!activeTournament) return;
     lastSnapshotTextRef.current = "";
-    void fetchRaceSnapshot(true);
+    queueMicrotask(() => {
+      void fetchRaceSnapshot(true);
+    });
 
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const scheduleRefresh = () => {
@@ -398,27 +424,33 @@ export default function RaceControlPage() {
   // Sync scoring rules & Idle config from server when version changes
   useEffect(() => {
     if (!snapshot) return;
-    setPointsDraft([...snapshot.scoringRules.pointsByRank]);
-    setDefaultPtsDraft(snapshot.scoringRules.defaultPoints ?? 0);
-    setDnfPtsDraft(snapshot.scoringRules.dnfPoints ?? 0);
-    setDqPtsDraft(snapshot.scoringRules.dqPoints ?? 0);
-  }, [snapshot?.scoringRules?.version, activeTournament?.id]);
+    queueMicrotask(() => {
+      setPointsDraft([...snapshot.scoringRules.pointsByRank]);
+      setDefaultPtsDraft(snapshot.scoringRules.defaultPoints ?? 0);
+      setDnfPtsDraft(snapshot.scoringRules.dnfPoints ?? 0);
+      setDqPtsDraft(snapshot.scoringRules.dqPoints ?? 0);
+    });
+  }, [snapshot, activeTournament?.id]);
 
   useEffect(() => {
     if (!snapshot) return;
-    setIdleAnnouncementDraft(snapshot.idleAnnouncement ?? "");
-    setIdleShowStandingsDraft(snapshot.idleShowStandings ?? true);
-  }, [snapshot?.idleAnnouncement, snapshot?.idleShowStandings, activeTournament?.id]);
+    queueMicrotask(() => {
+      setIdleAnnouncementDraft(snapshot.idleAnnouncement ?? "");
+      setIdleShowStandingsDraft(snapshot.idleShowStandings ?? true);
+    });
+  }, [snapshot, activeTournament?.id]);
 
   useEffect(() => {
     if (snapshot?.preRaceBigThree?.entries) {
-      setBigThreeDraft(snapshot.preRaceBigThree.entries);
-      const m = snapshot.preRaceBigThree.selectionMethod;
-      if (m === "manual" || m === "random" || m === "rating" || m === "stats" || m === "balanced") {
-        setBigThreeMethod(m);
-      }
+      queueMicrotask(() => {
+        setBigThreeDraft(snapshot.preRaceBigThree!.entries);
+        const m = snapshot.preRaceBigThree!.selectionMethod;
+        if (m === "manual" || m === "random" || m === "rating" || m === "stats" || m === "balanced") {
+          setBigThreeMethod(m);
+        }
+      });
     }
-  }, [snapshot?.preRaceBigThree?.selectedAt]);
+  }, [snapshot?.preRaceBigThree]);
 
   // Seed gate mapping draft
   useEffect(() => {
@@ -444,34 +476,31 @@ export default function RaceControlPage() {
         else if (byGate) nextDraft[g] = byGate.id;
       }
     }
-    setGateDraft(nextDraft);
-  }, [snapshot?.state.raceKey, snapshot?.mappings.length, activeMatch?.id]);
+    queueMicrotask(() => setGateDraft(nextDraft));
+  }, [snapshot, activeMatch]);
 
   // Seed placement order draft
   useEffect(() => {
     if (!snapshot || !activeMatch) return;
-    if (snapshot.officialResult) {
-      setOrderDraft(snapshot.officialResult.placements.map((p) => p.participantId));
-      return;
-    }
-    if (snapshot.provisional && snapshot.provisional.placements.length > 0) {
-      const byGate = new Map(snapshot.mappings.map((m) => [m.gate, m.participantId]));
-      const mappedOrder = snapshot.provisional.placements
-        .map((p) => byGate.get(p.gate) || gateDraft[p.gate])
-        .filter((id): id is string => Boolean(id));
-      const missing = (activeMatch.participants ?? [])
-        .map((p) => p.id)
-        .filter((id) => !mappedOrder.includes(id));
-      setOrderDraft([...mappedOrder, ...missing]);
-      return;
-    }
-    setOrderDraft((activeMatch.participants ?? []).map((p) => p.id));
-  }, [
-    snapshot?.officialResult?.version,
-    snapshot?.provisional?.placements.length,
-    snapshot?.mappings.length,
-    activeMatch?.id,
-  ]);
+    queueMicrotask(() => {
+      if (snapshot.officialResult) {
+        setOrderDraft(snapshot.officialResult.placements.map((p) => p.participantId));
+        return;
+      }
+      if (snapshot.provisional && snapshot.provisional.placements.length > 0) {
+        const byGate = new Map(snapshot.mappings.map((m) => [m.gate, m.participantId]));
+        const mappedOrder = snapshot.provisional.placements
+          .map((p) => byGate.get(p.gate) || gateDraft[p.gate])
+          .filter((id): id is string => Boolean(id));
+        const missing = (activeMatch.participants ?? [])
+          .map((p) => p.id)
+          .filter((id) => !mappedOrder.includes(id));
+        setOrderDraft([...mappedOrder, ...missing]);
+        return;
+      }
+      setOrderDraft((activeMatch.participants ?? []).map((p) => p.id));
+    });
+  }, [snapshot, activeMatch, gateDraft]);
 
   // Build candidate pool for Pre-Race Big Three (preferring live or persisted confirmed Mejichan room roster!)
   const bigThreeCandidates = useMemo<Omit<BigThreeSlot, "slot">[]>(() => {
@@ -611,11 +640,13 @@ export default function RaceControlPage() {
   useEffect(() => {
     if (bigThreeCandidates.length === 0) return;
     const validIds = new Set(bigThreeCandidates.map((c) => c.id));
-    setBigThreeDraft((prev) => {
-      if (prev.length === 0) return prev;
-      const filtered = prev.filter((item) => validIds.has(item.id));
-      if (filtered.length === prev.length) return prev;
-      return filtered.map((item, idx) => ({ ...item, slot: (idx + 1) as 1 | 2 | 3 }));
+    queueMicrotask(() => {
+      setBigThreeDraft((prev) => {
+        if (prev.length === 0) return prev;
+        const filtered = prev.filter((item) => validIds.has(item.id));
+        if (filtered.length === prev.length) return prev;
+        return filtered.map((item, idx) => ({ ...item, slot: (idx + 1) as 1 | 2 | 3 }));
+      });
     });
   }, [bigThreeCandidates]);
 
@@ -761,6 +792,140 @@ export default function RaceControlPage() {
     const copy = [...orderDraft];
     [copy[index], copy[target]] = [copy[target], copy[index]];
     setOrderDraft(copy);
+  };
+
+  const buildArchiveBaseline = useCallback((): RaceArchiveEntryDTO[] => {
+    const standMap = new Map((snapshot?.standings ?? []).map((s) => [s.gate, s.rank]));
+    const runnerEntries = Object.values(snapshot?.state.runners ?? {});
+    if (runnerEntries.length > 0) {
+      const sorted = [...runnerEntries].sort((a, b) => {
+        const ra = a.finishOrder ?? standMap.get(a.identity.gate) ?? a.frame?.curOrder ?? 99;
+        const rb = b.finishOrder ?? standMap.get(b.identity.gate) ?? b.frame?.curOrder ?? 99;
+        return ra - rb || a.identity.gate - b.identity.gate;
+      });
+      return sorted.map((r, idx) => {
+        const matched = bigThreeCandidates.find(
+          (c) =>
+            c.charaName.trim().toLowerCase() === r.identity.charaName.trim().toLowerCase() &&
+            (!r.identity.trainerName ||
+              c.trainerName.trim().toLowerCase() === r.identity.trainerName.trim().toLowerCase()),
+        );
+        return {
+          participantNumber: r.identity.gate,
+          gate: r.identity.gate,
+          playerName: r.identity.trainerName || matched?.trainerName || `Trainer G${r.identity.gate}`,
+          umaName: r.identity.charaName,
+          teamName: matched?.teamName ?? null,
+          finalPosition: idx + 1,
+          telemetryRank: r.finishOrder ?? standMap.get(r.identity.gate) ?? r.frame?.curOrder ?? null,
+          note: "",
+        };
+      });
+    }
+
+    if (bigThreeCandidates.length > 0) {
+      return bigThreeCandidates.slice(0, 18).map((c, idx) => ({
+        participantNumber: idx + 1,
+        gate: idx + 1,
+        playerName: c.trainerName,
+        umaName: c.charaName,
+        teamName: c.teamName ?? null,
+        finalPosition: idx + 1,
+        telemetryRank: null,
+        note: "",
+      }));
+    }
+    return [];
+  }, [snapshot?.standings, snapshot?.state, bigThreeCandidates]);
+
+  const effectiveArchiveEntries = useMemo(
+    () => (archiveEntries.length > 0 || editingArchiveId ? archiveEntries : buildArchiveBaseline()),
+    [archiveEntries, editingArchiveId, buildArchiveBaseline],
+  );
+
+  const seedArchiveFromTelemetryOrRoster = () => {
+    setArchiveEntries(buildArchiveBaseline());
+  };
+
+  const moveArchiveEntry = (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    const base = effectiveArchiveEntries;
+    if (target < 0 || target >= base.length) return;
+    const copy = base.map((e) => ({ ...e }));
+    [copy[idx], copy[target]] = [copy[target], copy[idx]];
+    setArchiveEntries(copy.map((e, i) => ({ ...e, finalPosition: i + 1 })));
+  };
+
+  const loadArchiveIntoEditor = (arch: RaceResultArchiveDTO) => {
+    setEditingArchiveId(arch.id);
+    setArchiveRaceNumber(arch.raceNumber);
+    setArchiveRaceTitle(arch.raceTitle ?? "");
+    setArchiveTrackName(arch.trackName ?? "");
+    setArchiveDistance(arch.distance ? String(arch.distance) : "");
+    setArchiveDate(new Date(arch.raceDate).toISOString().slice(0, 16));
+    setArchiveNotes(arch.committeeNotes ?? "");
+    setArchiveEntries(
+      [...arch.entries]
+        .sort((a, b) => a.finalPosition - b.finalPosition)
+        .map((e, i) => ({ ...e, finalPosition: i + 1 })),
+    );
+  };
+
+  const saveArchiveRecord = async () => {
+    if (!activeTournament || effectiveArchiveEntries.length === 0) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const normalizedEntries = effectiveArchiveEntries.map((e, idx) => ({
+        ...e,
+        finalPosition: idx + 1,
+      }));
+      const isEdit = Boolean(editingArchiveId);
+      const res = await fetch(`/api/race/${activeTournament.id}/archive`, {
+        method: isEdit ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(isEdit ? { archiveId: editingArchiveId } : {}),
+          matchId: activeMatch?.id ?? null,
+          raceNumber: archiveRaceNumber || activeMatch?.matchNumber || 1,
+          raceTitle: (archiveRaceTitle || activeMatch?.title || "").trim() || null,
+          trackName: (archiveTrackName || activeMatch?.trackName || "").trim() || null,
+          raceType: activeMatch?.raceType ?? null,
+          distance: archiveDistance
+            ? Number(archiveDistance)
+            : activeMatch?.distance ?? null,
+          raceDate: archiveDate ? new Date(archiveDate).toISOString() : undefined,
+          committeeNotes: archiveNotes.trim() || null,
+          telemetryRef:
+            snapshot?.standings && snapshot.standings.length > 0
+              ? {
+                  raceKey: snapshot.state.raceKey,
+                  standings: snapshot.standings,
+                  reportedFinishOrder: snapshot.state.reportedFinishOrder,
+                }
+              : null,
+          entries: normalizedEntries,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setFeedback({ kind: "err", msg: json.error || "Gagal menyimpan arsip hasil" });
+        if (res.status === 401) setAuthActor(null);
+      } else {
+        setEditingArchiveId(null);
+        setFeedback({
+          kind: "ok",
+          msg: isEdit
+            ? "Arsip catatan hasil diperbarui (siap download PDF)."
+            : "Catatan hasil tersimpan sebagai arsip dokumentasi (tidak mengubah klasemen)!",
+        });
+        await fetchRaceSnapshot(true);
+      }
+    } catch {
+      setFeedback({ kind: "err", msg: "Network error saat menyimpan arsip" });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const previewPointsForRank = (rank: number) =>
@@ -1738,12 +1903,11 @@ export default function RaceControlPage() {
                 <div className="space-y-1.5">
                   {runnersList
                     .slice()
-                    .sort(
-                      (a, b) =>
-                        (a.finishOrder ?? a.frame?.curOrder ?? 99) -
-                          (b.finishOrder ?? b.frame?.curOrder ?? 99) ||
-                        a.identity.gate - b.identity.gate,
-                    )
+                    .sort((a, b) => {
+                      const sa = snapshot?.standings.find((s) => s.gate === a.identity.gate)?.rank ?? 99;
+                      const sb = snapshot?.standings.find((s) => s.gate === b.identity.gate)?.rank ?? 99;
+                      return (a.finishOrder ?? sa) - (b.finishOrder ?? sb) || a.identity.gate - b.identity.gate;
+                    })
                     .map((r) => {
                       const matchedCand = bigThreeCandidates.find(
                         (c) =>
@@ -1756,21 +1920,32 @@ export default function RaceControlPage() {
                         charaId: matchedCand?.charaId ?? r.identity.charaId ?? null,
                       });
                       const trainerLabel = r.identity.trainerName || matchedCand?.trainerName || null;
+                      const liveSt = snapshot?.standings.find((s) => s.gate === r.identity.gate);
+                      const displayRank = r.finishOrder ?? liveSt?.rank ?? r.frame?.curOrder ?? null;
+                      const statuses = deriveRunnerStatuses({
+                        frame: r.frame ?? null,
+                        prevFrame: r.prevFrame ?? null,
+                        finished: r.finished,
+                        activeSkills: r.activeSkills ?? [],
+                      });
+                      const isAccel = statuses.some((s) => s.kind === "acceleration");
+                      const idCode = String(r.identity.gate).padStart(2, "0");
+
                       return (
                         <div
                           key={r.identity.gate}
-                          className="px-3 py-2 rounded-lg bg-black/35 border border-white/[0.06] flex items-center justify-between text-xs"
+                          className={`px-3 py-2 rounded-lg border flex items-center justify-between text-xs ${
+                            isAccel
+                              ? "bg-amber-400/10 border-amber-400/45"
+                              : "bg-black/35 border-white/[0.06]"
+                          }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-9 font-mono font-black text-amber-300">
-                              {r.finishOrder
-                                ? `F#${r.finishOrder}`
-                                : r.frame?.curOrder
-                                ? `#${r.frame.curOrder}`
-                                : "--"}
+                            <span className="w-10 font-mono font-black text-amber-300">
+                              {displayRank != null ? formatOrdinal(displayRank) : "--"}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px]">
-                              G{r.identity.gate}
+                            <span className="px-1.5 py-0.5 rounded bg-white/10 font-mono font-black text-[10px]">
+                              #{idCode}
                             </span>
                             {runnerArt.portraitCandidates.length > 0 && (
                               <div className="w-7 h-7 rounded-full overflow-hidden border border-white/15 bg-black/50 shrink-0">
@@ -1793,6 +1968,22 @@ export default function RaceControlPage() {
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono text-zinc-400">
+                            {isAccel && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-300 font-black">
+                                !
+                              </span>
+                            )}
+                            {statuses
+                              .filter((s) => s.kind !== "acceleration")
+                              .slice(0, 2)
+                              .map((s) => (
+                                <span
+                                  key={s.kind}
+                                  className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[9px] font-black text-zinc-200"
+                                >
+                                  {s.shortLabel}
+                                </span>
+                              ))}
                             {r.frame?.distance != null && <span>{Math.round(r.frame.distance)}m</span>}
                             {r.finished && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-sans font-bold text-[10px]">
@@ -1804,349 +1995,446 @@ export default function RaceControlPage() {
                       );
                     })}
                 </div>
+
+                {/* Live Position & Telemetry Debug Log */}
+                <div className="pt-2 border-t border-white/[0.07]">
+                  <button
+                    type="button"
+                    onClick={() => setDebugPositionOpen((o) => !o)}
+                    className="w-full flex items-center justify-between text-left text-[11px] font-bold text-zinc-400 hover:text-white"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Bug className="w-3.5 h-3.5 text-sky-400" />
+                      Position Sync Debug Log (basis={snapshot?.standings[0]?.basis ?? "none"}, seq={snapshot?.state.lastSeq ?? -1})
+                    </span>
+                    {debugPositionOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                  </button>
+                  {debugPositionOpen && (
+                    <div className="mt-2 overflow-x-auto rounded-xl bg-black/50 border border-white/[0.08] p-2">
+                      <table className="w-full text-[10px] font-mono text-left text-zinc-300">
+                        <thead>
+                          <tr className="text-zinc-500 border-b border-white/[0.07]">
+                            <th className="py-1 pr-2">NO</th>
+                            <th className="py-1 pr-2">RUNNER ID</th>
+                            <th className="py-1 pr-2">RAW</th>
+                            <th className="py-1 pr-2">DISP</th>
+                            <th className="py-1 pr-2">DIST</th>
+                            <th className="py-1 pr-2">ACCEL</th>
+                            <th className="py-1 pr-2">SEQ</th>
+                            <th className="py-1">UPDATED</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.04]">
+                          {runnersList.map((r) => {
+                            const liveSt = snapshot?.standings.find((s) => s.gate === r.identity.gate);
+                            const dispRank = r.finishOrder ?? liveSt?.rank ?? null;
+                            const runnerIdStr =
+                              r.identity.trainedCharaId ??
+                              r.identity.viewerId ??
+                              r.identity.charaId ??
+                              `g${r.identity.gate}`;
+                            return (
+                              <tr key={r.identity.gate}>
+                                <td className="py-1 pr-2 font-black text-amber-300">
+                                  {String(r.identity.gate).padStart(2, "0")}
+                                </td>
+                                <td className="py-1 pr-2">{String(runnerIdStr)}</td>
+                                <td className="py-1 pr-2">
+                                  {r.frame?.rawCurOrder ?? r.frame?.curOrder ?? "-"}
+                                </td>
+                                <td className="py-1 pr-2 text-emerald-300 font-bold">
+                                  {dispRank != null ? formatOrdinal(dispRank) : "-"}
+                                </td>
+                                <td className="py-1 pr-2">
+                                  {r.frame?.distance != null ? `${r.frame.distance.toFixed(1)}m` : "-"}
+                                </td>
+                                <td className="py-1 pr-2">
+                                  {r.frame?.accel != null ? r.frame.accel.toFixed(2) : "-"}
+                                </td>
+                                <td className="py-1 pr-2">{r.lastFrameSeq ?? "-"}</td>
+                                <td className="py-1">
+                                  {r.lastFrameAtMs
+                                    ? new Date(r.lastFrameAtMs).toLocaleTimeString()
+                                    : "-"}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </>
             )}
           </section>
 
-          {/* RIGHT: Provisional Review, Official Result Confirmation & Auditable Correction */}
+          {/* RIGHT: Manual Race Result Recording (Documentation Archive + PDF Export) */}
           <section className="lg:col-span-6 rounded-2xl bg-[#12101A] border border-white/10 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-amber-400" />
-                <h2 className="text-base font-black text-white">
-                  Result Confirmation & Post-Race Control
-                </h2>
+                <FileText className="w-5 h-5 text-amber-400" />
+                <div>
+                  <h2 className="text-base font-black text-white">
+                    Catatan Hasil Pertandingan &amp; Arsip PDF
+                  </h2>
+                  <p className="text-[11px] text-zinc-400">
+                    Dokumentasi manual panitia — hasil Hachimi/REA hanya sebagai referensi dan tidak mengubah klasemen otomatis.
+                  </p>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                {displayRoom && activeMatch && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={seedArchiveFromTelemetryOrRoster}
+                  className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" /> Salin Referensi Telemetry
+                </button>
+                {editingArchiveId && (
                   <button
                     type="button"
-                    disabled={busy || !authActor}
-                    onClick={() =>
-                      void runAction(
-                        { action: "sync_room_participants", matchId: activeMatch.id },
-                        "Synced Mejichan room roster to match participants!",
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-40"
+                    onClick={() => setEditingArchiveId(null)}
+                    className="px-2 py-1 rounded-lg bg-white/10 text-zinc-300 text-xs font-bold"
                   >
-                    <RefreshCw className="w-3 h-3" /> Sync Room Roster
+                    Batal Edit
                   </button>
-                )}
-                {snapshot?.officialResult && (
-                  <span className="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
-                    OFFICIAL v{snapshot.officialResult.version}
-                  </span>
                 )}
               </div>
             </div>
 
-            {/* Provisional Issues */}
-            {snapshot?.provisional && snapshot.provisional.issues.length > 0 && !snapshot.officialResult && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 space-y-1 text-xs">
-                <div className="font-black text-amber-300 flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4" />
-                  Provisional Check ({snapshot.provisional.source})
+            {/* Read-Only Telemetry Reference Strip */}
+            {snapshot?.standings && snapshot.standings.length > 0 && (
+              <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-400/25 text-xs space-y-1">
+                <div className="font-black text-sky-300 text-[11px] uppercase tracking-wider">
+                  Referensi Pembacaan Hachimi / REA (Read-Only):
                 </div>
-                {snapshot.provisional.issues.map((iss, i) => (
-                  <div key={i} className="text-amber-100/90">
-                    • [{iss.severity.toUpperCase()}] {iss.message}
+                <div className="flex flex-wrap gap-1.5 font-mono text-[11px] text-white/90">
+                  {snapshot.standings.slice(0, 8).map((s) => {
+                    const rn = snapshot.state.runners[s.gate];
+                    return (
+                      <span
+                        key={s.gate}
+                        className="px-2 py-0.5 rounded bg-black/40 border border-white/10"
+                      >
+                        {formatOrdinal(s.rank)} · #{String(s.gate).padStart(2, "0")} {rn?.identity.charaName ?? ""}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Match Metadata Inputs for Archive */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-zinc-400">Race #</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={archiveRaceNumber}
+                  onChange={(e) => setArchiveRaceNumber(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-black/45 border border-white/15 text-white font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-zinc-400">Track</span>
+                <input
+                  type="text"
+                  value={archiveTrackName}
+                  onChange={(e) => setArchiveTrackName(e.target.value)}
+                  placeholder="Tokyo"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-black/45 border border-white/15 text-white"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-zinc-400">Jarak (m)</span>
+                <input
+                  type="number"
+                  value={archiveDistance}
+                  onChange={(e) => setArchiveDistance(e.target.value)}
+                  placeholder="2400"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-black/45 border border-white/15 text-white font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-zinc-400">Tanggal/Waktu</span>
+                <input
+                  type="datetime-local"
+                  value={archiveDate}
+                  onChange={(e) => setArchiveDate(e.target.value)}
+                  className="w-full px-2 py-1.5 rounded-lg bg-black/45 border border-white/15 text-white text-[11px]"
+                />
+              </label>
+            </div>
+
+            {/* Editable Manual Finishers (1..18) */}
+            {effectiveArchiveEntries.length === 0 ? (
+              <div className="p-4 rounded-xl bg-black/30 border border-white/[0.06] text-xs text-zinc-400 text-center">
+                Belum ada daftar peserta. Klik &quot;Salin Referensi Telemetry&quot; setelah room atau race terdeteksi.
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                {effectiveArchiveEntries.map((ent, idx) => (
+                  <div
+                    key={`${ent.participantNumber}-${ent.playerName}-${idx}`}
+                    className="px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/[0.08] flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span className="w-9 font-mono font-black text-amber-300 shrink-0">
+                        {formatOrdinal(idx + 1)}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[10px] font-black shrink-0">
+                        #{String(ent.participantNumber).padStart(2, "0")}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-white truncate">{ent.umaName}</div>
+                        <div className="text-[10px] text-zinc-400 truncate">
+                          {ent.playerName}
+                          {ent.telemetryRank ? ` · Ref: ${formatOrdinal(ent.telemetryRank)}` : ""}
+                        </div>
+                      </div>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={ent.note ?? ""}
+                      onChange={(e) => {
+                        const copy = [...effectiveArchiveEntries];
+                        copy[idx] = { ...copy[idx], note: e.target.value };
+                        setArchiveEntries(copy);
+                      }}
+                      placeholder="Catatan..."
+                      className="w-28 px-2 py-1 rounded bg-black/50 border border-white/10 text-[11px] text-white"
+                    />
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => moveArchiveEntry(idx, -1)}
+                        disabled={idx === 0}
+                        className="p-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-30"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveArchiveEntry(idx, 1)}
+                        disabled={idx === effectiveArchiveEntries.length - 1}
+                        className="p-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-30"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
 
-            {/* Order List */}
-            {orderDraft.length === 0 ? (
-              <div className="p-6 rounded-xl bg-black/30 border border-white/[0.06] text-xs text-zinc-400 text-center space-y-2">
-                <div>No participants configured for the selected match yet.</div>
-                {displayRoom && activeMatch && (
-                  <button
-                    type="button"
-                    disabled={busy || !authActor}
-                    onClick={() =>
-                      void runAction(
-                        { action: "sync_room_participants", matchId: activeMatch.id },
-                        "Synced Mejichan room roster to match participants!",
-                      )
-                    }
-                    className="px-3 py-1.5 rounded-lg bg-sky-500 text-white font-bold text-xs disabled:opacity-40"
-                  >
-                    Sync From Confirmed Mejichan Room
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                {orderDraft.map((pid, idx) => {
-                  const mp = participantsById.get(pid);
-                  const officialPlacement = snapshot?.officialResult?.placements.find(
-                    (p) => p.participantId === pid,
-                  );
-                  const pts = officialPlacement
-                    ? officialPlacement.points
-                    : previewPointsForRank(idx + 1);
-                  const rowArt = resolveUmaImageUrls({
-                    cardId: mp?.uma?.outfit?.outfitId ?? null,
-                    charaId: mp?.uma?.character?.charaId ?? null,
-                    dbThumbImg: mp?.uma?.outfit?.thumbImg || mp?.uma?.character?.thumbImg || null,
-                  });
-                  return (
+            <textarea
+              value={archiveNotes}
+              onChange={(e) => setArchiveNotes(e.target.value)}
+              rows={2}
+              placeholder="Catatan tambahan panitia (opsional, tampil di PDF dokumentasi)..."
+              className="w-full px-3 py-2 rounded-xl bg-black/45 border border-white/15 text-xs text-white"
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy || !authActor || effectiveArchiveEntries.length === 0}
+                onClick={() => void saveArchiveRecord()}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs inline-flex items-center justify-center gap-2 disabled:opacity-40"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {editingArchiveId ? "Simpan Perubahan Arsip" : "Simpan Catatan Hasil (Arsip)"}
+              </button>
+              <button
+                type="button"
+                disabled={busy || !authActor}
+                onClick={() =>
+                  void runAction(
+                    { action: "set_presentation_mode", overlayMode: "result", currentMatchId: activeMatch?.id ?? null },
+                    "Menampilkan Catatan Hasil pada scene Result OBS.",
+                  )
+                }
+                className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs disabled:opacity-40"
+              >
+                Tampilkan di OBS
+              </button>
+            </div>
+
+            {/* Saved Archives List + PDF Download */}
+            {snapshot?.archives && snapshot.archives.length > 0 && (
+              <div className="pt-3 border-t border-white/[0.08] space-y-2">
+                <div className="text-[11px] font-black uppercase tracking-wider text-zinc-400">
+                  Arsip Tersimpan ({snapshot.archives.length})
+                </div>
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  {snapshot.archives.map((arch) => (
                     <div
-                      key={pid}
-                      className="px-3 py-2 rounded-lg bg-black/35 border border-white/[0.07] flex items-center justify-between gap-2 text-xs"
+                      key={arch.id}
+                      className="px-3 py-2 rounded-xl bg-black/40 border border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-7 font-mono font-black text-amber-300">
-                          #{idx + 1}
-                        </span>
-                        <span
-                          className="w-2 h-6 rounded-full shrink-0"
-                          style={{ backgroundColor: mp?.team.color ?? "#64748b" }}
-                        />
-                        {rowArt.portraitCandidates.length > 0 && (
-                          <div className="w-7 h-7 rounded-full overflow-hidden border border-white/15 bg-black/50 shrink-0">
-                            <UmaArtwork
-                              urls={rowArt.portraitCandidates}
-                              alt={mp?.uma?.character?.nameEn || mp?.player.name || "Uma"}
-                              className="w-full h-full object-cover object-top"
-                            />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="font-bold text-white truncate">
-                            {mp?.player.name ?? pid}
-                          </div>
-                          <div className="text-[11px] text-zinc-400 truncate">
-                            {mp?.uma?.character?.nameEn || "No Uma"} · {mp?.team.name ?? ""}
-                          </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">
+                          Race #{arch.raceNumber} {arch.raceTitle ? `— ${arch.raceTitle}` : ""}{" "}
+                          <span className="text-amber-300 font-mono">({arch.entries.length} Uma)</span>
+                        </div>
+                        <div className="text-[10px] text-zinc-400">
+                          {arch.trackName || "Track -"} · {new Date(arch.raceDate).toLocaleString()} · oleh {arch.recordedBy}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono font-black text-amber-300">+{pts} pts</span>
-                        {(!snapshot?.officialResult || correctionOpen) && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => moveOrder(idx, -1)}
-                              disabled={idx === 0}
-                              className="p-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-30"
-                            >
-                              <ArrowUp className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveOrder(idx, 1)}
-                              disabled={idx === orderDraft.length - 1}
-                              className="p-1 rounded bg-white/10 hover:bg-white/20 disabled:opacity-30"
-                            >
-                              <ArrowDown className="w-3 h-3" />
-                            </button>
-                          </div>
-                        )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => loadArchiveIntoEditor(arch)}
+                          className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </button>
+                        <a
+                          href={`/api/race/${activeTournament.id}/archive/${arch.id}/pdf`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 font-black text-[11px] inline-flex items-center gap-1"
+                        >
+                          <Download className="w-3 h-3" /> PDF
+                        </a>
                       </div>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
             )}
 
-            {/* Confirm or Manual Post-Race Controls */}
-            {!snapshot?.officialResult ? (
-              <button
-                disabled={busy || !authActor || !activeMatch || orderDraft.length === 0}
-                onClick={() =>
-                  void runAction(
-                    {
-                      action: "confirm_result",
-                      matchId: activeMatch!.id,
-                      order: orderDraft,
-                      origin: snapshot?.provisional ? "telemetry_confirmed" : "manual",
-                    },
-                    "Official Result confirmed! Choose your next OBS scene manually above.",
-                  )
-                }
-                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm inline-flex items-center justify-center gap-2 disabled:opacity-40"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                Confirm Official Result (Applies Point Rules v{snapshot?.scoringRules.version ?? 1})
-              </button>
-            ) : (
-              <div className="space-y-3 pt-2 border-t border-white/[0.08]">
-                <div className="text-xs font-bold text-emerald-300">
-                  Manual Post-Race Broadcast Actions (OBS will never auto-advance):
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  <button
-                    disabled={busy || !authActor}
-                    onClick={() =>
-                      void runAction(
-                        { action: "set_presentation_mode", overlayMode: "result", currentMatchId: activeMatch?.id },
-                        "Showing Official Result on OBS.",
-                      )
-                    }
-                    className="py-2 px-3 rounded-lg bg-amber-400 text-black font-black text-xs"
-                  >
-                    Show Result Table
-                  </button>
-                  <button
-                    disabled={busy || !authActor}
-                    onClick={() =>
-                      void runAction(
-                        { action: "set_presentation_mode", overlayMode: "post_race_spotlight", currentMatchId: activeMatch?.id },
-                        "Showing Official Top 3 Podium on OBS.",
-                      )
-                    }
-                    className="py-2 px-3 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black text-xs inline-flex items-center justify-center gap-1"
-                  >
-                    <Crown className="w-3.5 h-3.5" /> Show Top 3 Podium
-                  </button>
-                  <button
-                    disabled={busy || !authActor}
-                    onClick={() =>
-                      void runAction(
-                        { action: "set_presentation_mode", overlayMode: "standings" },
-                        "Showing Tournament Standings on OBS.",
-                      )
-                    }
-                    className="py-2 px-3 rounded-lg bg-white/10 text-white font-bold text-xs"
-                  >
-                    Show Standings
-                  </button>
-                  <button
-                    disabled={busy || !authActor}
-                    onClick={() =>
-                      void runAction(
-                        { action: "set_presentation_mode", overlayMode: "next_match" },
-                        "Showing Next Match Intro on OBS.",
-                      )
-                    }
-                    className="py-2 px-3 rounded-lg bg-white/10 text-white font-bold text-xs"
-                  >
-                    Show Next Match
-                  </button>
-                  <button
-                    disabled={busy || !authActor}
-                    onClick={() =>
-                      void runAction(
-                        { action: "set_presentation_mode", overlayMode: "idle" },
-                        "Returned OBS to Idle.",
-                      )
-                    }
-                    className="py-2 px-3 rounded-lg bg-white/[0.06] text-zinc-300 font-bold text-xs"
-                  >
-                    Return to Idle
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCorrectionOpen((o) => !o)}
-                    className="py-2 px-3 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-200 font-bold text-xs inline-flex items-center justify-center gap-1"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" /> Correct Result
-                  </button>
-                </div>
-
-                {/* Result Finisher Detail Inspector (#1 .. Last) */}
-                <div className="p-2.5 rounded-xl bg-black/35 border border-white/[0.08] space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400">
-                      Result Finisher Breakdown Inspector (#1 → #{snapshot.officialResult.placements.length})
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={
-                          busy ||
-                          !authActor ||
-                          (snapshot.focusedResultRank ?? 1) <= 1
-                        }
-                        onClick={() => {
-                          const cur = snapshot.focusedResultRank ?? 1;
-                          void runAction(
-                            { action: "set_result_focus", focusedResultRank: Math.max(1, cur - 1), publish: true },
-                            `Inspecting Rank #${Math.max(1, cur - 1)} on OBS.`,
-                          );
-                        }}
-                        className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold text-white disabled:opacity-35"
-                      >
-                        Prev
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          busy ||
-                          !authActor ||
-                          (snapshot.focusedResultRank ?? 0) >= snapshot.officialResult.placements.length
-                        }
-                        onClick={() => {
-                          const cur = snapshot.focusedResultRank ?? 0;
-                          const next = Math.min(snapshot.officialResult!.placements.length, cur + 1);
-                          void runAction(
-                            { action: "set_result_focus", focusedResultRank: next, publish: true },
-                            `Inspecting Rank #${next} on OBS.`,
-                          );
-                        }}
-                        className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold text-white disabled:opacity-35"
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
+            {/* Legacy Standings Confirmation preserved safely inside collapsible section */}
+            <details className="pt-2 border-t border-white/[0.06] text-xs">
+              <summary className="cursor-pointer font-bold text-zinc-400 hover:text-zinc-200">
+                Lanjutan: Konfirmasi Poin Klasemen Turnamen (Opsional)
+              </summary>
+              <div className="mt-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  {displayRoom && activeMatch && (
                     <button
                       type="button"
                       disabled={busy || !authActor}
                       onClick={() =>
                         void runAction(
-                          { action: "set_result_focus", focusedResultRank: null, publish: true },
-                          "Showing full #1 → Last Result table on OBS.",
+                          { action: "sync_room_participants", matchId: activeMatch.id },
+                          "Synced Mejichan room roster to match participants!",
                         )
                       }
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all disabled:opacity-35 ${
-                        (snapshot.focusedResultRank ?? null) === null
-                          ? "bg-amber-400 text-black"
-                          : "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]"
-                      }`}
+                      className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-40"
                     >
-                      Full Table
+                      <RefreshCw className="w-3 h-3" /> Sync Room Roster
                     </button>
-                    {snapshot.officialResult.placements
-                      .slice()
-                      .sort((a, b) => a.rank - b.rank)
-                      .map((pl) => {
-                        const activeRank = snapshot.focusedResultRank === pl.rank;
-                        return (
-                          <button
-                            key={pl.participantId}
-                            type="button"
-                            disabled={busy || !authActor}
-                            onClick={() =>
-                              void runAction(
-                                { action: "set_result_focus", focusedResultRank: pl.rank, publish: true },
-                                `Showing Rank #${pl.rank} finisher breakdown on OBS.`,
-                              )
-                            }
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-black transition-all disabled:opacity-35 ${
-                              activeRank
-                                ? "bg-amber-400 text-black"
-                                : "bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]"
-                            }`}
-                          >
-                            #{pl.rank}
-                          </button>
-                        );
-                      })}
-                  </div>
+                  )}
+                  {snapshot?.officialResult && (
+                    <span className="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                      OFFICIAL v{snapshot.officialResult.version}
+                    </span>
+                  )}
                 </div>
 
-                {correctionOpen && (
-                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-2">
+                {orderDraft.length > 0 && (
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                    {orderDraft.map((pid, idx) => {
+                      const mp = participantsById.get(pid);
+                      const officialPlacement = snapshot?.officialResult?.placements.find(
+                        (p) => p.participantId === pid,
+                      );
+                      const pts = officialPlacement
+                        ? officialPlacement.points
+                        : previewPointsForRank(idx + 1);
+                      return (
+                        <div
+                          key={pid}
+                          className="px-2.5 py-1.5 rounded-lg bg-black/35 border border-white/[0.07] flex items-center justify-between gap-2"
+                        >
+                          <div className="truncate">
+                            <span className="font-mono font-black text-amber-300 mr-2">#{idx + 1}</span>
+                            <span className="font-bold text-white">{mp?.player.name ?? pid}</span>
+                            <span className="text-zinc-400 ml-1.5">({mp?.uma?.character?.nameEn || "—"})</span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono font-black text-amber-300">+{pts} pts</span>
+                            {(!snapshot?.officialResult || correctionOpen) && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => moveOrder(idx, -1)}
+                                  disabled={idx === 0}
+                                  className="p-1 rounded bg-white/10 disabled:opacity-30"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveOrder(idx, 1)}
+                                  disabled={idx === orderDraft.length - 1}
+                                  className="p-1 rounded bg-white/10 disabled:opacity-30"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {!snapshot?.officialResult ? (
+                  <button
+                    disabled={busy || !authActor || !activeMatch || orderDraft.length === 0}
+                    onClick={() =>
+                      void runAction(
+                        {
+                          action: "confirm_result",
+                          matchId: activeMatch!.id,
+                          order: orderDraft,
+                          origin: snapshot?.provisional ? "telemetry_confirmed" : "manual",
+                        },
+                        "Official Result confirmed!",
+                      )
+                    }
+                    className="w-full py-2 rounded-xl bg-emerald-500/80 hover:bg-emerald-400 text-black font-black text-xs disabled:opacity-40"
+                  >
+                    Confirm Legacy Points Result (Rules v{snapshot?.scoringRules.version ?? 1})
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      disabled={busy || !authActor}
+                      onClick={() =>
+                        void runAction(
+                          { action: "set_presentation_mode", overlayMode: "post_race_spotlight", currentMatchId: activeMatch?.id },
+                          "Showing Official Top 3 Podium on OBS.",
+                        )
+                      }
+                      className="py-1.5 px-3 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black text-xs"
+                    >
+                      Show Top 3 Podium
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCorrectionOpen((o) => !o)}
+                      className="py-1.5 px-3 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-200 font-bold text-xs"
+                    >
+                      Correct Points
+                    </button>
+                  </div>
+                )}
+                {correctionOpen && snapshot?.officialResult && (
+                  <div className="flex gap-2">
                     <input
                       type="text"
                       value={correctionReason}
                       onChange={(e) => setCorrectionReason(e.target.value)}
-                      placeholder="Correction reason (required for audit log, min 3 chars)"
-                      className="w-full px-3 py-1.5 rounded-lg bg-black/50 border border-white/15 text-xs text-white"
+                      placeholder="Correction reason (min 3 chars)"
+                      className="flex-1 px-2.5 py-1 rounded bg-black/50 border border-white/15 text-xs text-white"
                     />
                     <button
                       disabled={busy || !authActor || correctionReason.trim().length < 3 || !activeMatch}
@@ -2158,19 +2446,19 @@ export default function RaceControlPage() {
                             newOrder: orderDraft,
                             reason: correctionReason.trim(),
                           },
-                          "Auditable result correction saved (new version created).",
+                          "Correction saved.",
                         );
                         setCorrectionReason("");
                         setCorrectionOpen(false);
                       }}
-                      className="w-full py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-black text-xs disabled:opacity-40"
+                      className="px-3 py-1 rounded bg-rose-500 text-white font-bold text-xs disabled:opacity-40"
                     >
-                      Save Auditable Correction (v{snapshot.officialResult.version + 1})
+                      Save v{snapshot.officialResult.version + 1}
                     </button>
                   </div>
                 )}
               </div>
-            )}
+            </details>
           </section>
         </div>
 

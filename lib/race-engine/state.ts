@@ -7,6 +7,7 @@ import type {
   TelemetryMessage,
   TelemetrySource,
 } from "@/lib/telemetry/schema";
+import type { ActiveRaceSkillEvent } from "@/lib/race-engine/status";
 import type { z } from "zod";
 
 /**
@@ -97,12 +98,19 @@ export interface TimelineEvent {
 export interface RunnerState {
   identity: RunnerIdentity;
   frame: RunnerFrame | null;
+  prevFrame: RunnerFrame | null;
+  lastFrameSeq: number | null;
+  lastFrameAtMs: number | null;
+  prevRank: number | null;
+  rankDelta: number;
+  rankChangedAtMs: number | null;
   /** Gate -> participant mapping is resolved in the tournament domain, not here. */
   finished: boolean;
   finishSeq: number | null;
   curOrderAtFinish: number | null;
   finishOrder: number | null;
   usedSkillIds: number[];
+  activeSkills: ActiveRaceSkillEvent[];
 }
 
 export interface RaceSessionState {
@@ -121,6 +129,7 @@ export interface RaceSessionState {
   mappingConfirmed: boolean;
   lastSeq: number;
   lastMessageAtMs: number | null;
+  lastMessageSentAtMs: number | null;
   stale: boolean;
   finishCounter: number;
   /** Game-provided order, if any. Always needs operator confirmation before becoming official. */
@@ -145,6 +154,7 @@ export function initialState(): RaceSessionState {
     mappingConfirmed: false,
     lastSeq: -1,
     lastMessageAtMs: null,
+    lastMessageSentAtMs: null,
     stale: false,
     finishCounter: 0,
     reportedFinishOrder: null,
@@ -225,34 +235,110 @@ function runnersFrom(
     out[identity.gate] = {
       identity,
       frame: null,
+      prevFrame: null,
+      lastFrameSeq: null,
+      lastFrameAtMs: null,
+      prevRank: null,
+      rankDelta: 0,
+      rankChangedAtMs: null,
       finished: false,
       finishSeq: null,
       curOrderAtFinish: null,
       finishOrder: null,
       usedSkillIds: [],
+      activeSkills: [],
     };
   }
   return out;
 }
 
-/** Live order for display. Prefers the game's own rank, falls back to distance. */
+export type LiveStandingBasis = "finishOrder" | "curOrder" | "distance";
+
+/**
+ * Live order for display.
+ *  1. Finished runners keep confirmed finish rank (finishOrder ?? finishSeq) in 1..k.
+ *  2. Active runners use the game's actual 1-based `curOrder` (breaking any exact tie
+ *     by distance desc, then gate asc) if all active runners have `curOrder`.
+ *  3. Otherwise falls back to actual `distance` desc (all active runners must have distance).
+ *  4. Returns empty `[]` when neither `curOrder` nor `distance` is available (never guesses).
+ */
 export function liveStandings(
   state: RaceSessionState,
-): { gate: number; rank: number; basis: "curOrder" | "distance" }[] {
+): { gate: number; rank: number; basis: LiveStandingBasis }[] {
   const list = Object.values(state.runners);
   if (list.length === 0) return [];
-  const allHaveOrder = list.every((r) => r.frame?.curOrder !== undefined);
-  if (allHaveOrder) {
-    return list
-      .map((r) => ({ gate: r.identity.gate, rank: r.frame!.curOrder!, basis: "curOrder" as const }))
-      .sort((a, b) => a.rank - b.rank || a.gate - b.gate);
-  }
-  const allHaveDistance = list.every((r) => r.frame?.distance !== undefined);
-  if (!allHaveDistance) return [];
-  return list
+
+  const finishedRunners = list
+    .filter((r) => r.finished || typeof r.finishOrder === "number")
     .slice()
-    .sort((a, b) => b.frame!.distance! - a.frame!.distance! || a.identity.gate - b.identity.gate)
-    .map((r, i) => ({ gate: r.identity.gate, rank: i + 1, basis: "distance" as const }));
+    .sort((a, b) => {
+      const ra = a.finishOrder ?? a.finishSeq ?? 999;
+      const rb = b.finishOrder ?? b.finishSeq ?? 999;
+      return ra - rb || a.identity.gate - b.identity.gate;
+    });
+
+  const activeRunners = list.filter(
+    (r) => !r.finished && typeof r.finishOrder !== "number",
+  );
+
+  let orderedActive: Array<{ gate: number; basis: LiveStandingBasis }> = [];
+  if (activeRunners.length > 0) {
+    const allActiveHaveOrder = activeRunners.every(
+      (r) => typeof r.frame?.curOrder === "number" && r.frame.curOrder >= 1,
+    );
+    if (allActiveHaveOrder) {
+      orderedActive = activeRunners
+        .slice()
+        .sort((a, b) => {
+          const oa = a.frame!.curOrder!;
+          const ob = b.frame!.curOrder!;
+          if (oa !== ob) return oa - ob;
+          const da = a.frame?.distance ?? -1;
+          const db = b.frame?.distance ?? -1;
+          if (da !== db) return db - da;
+          return a.identity.gate - b.identity.gate;
+        })
+        .map((r) => ({ gate: r.identity.gate, basis: "curOrder" as const }));
+    } else {
+      const allActiveHaveDistance = activeRunners.every(
+        (r) => typeof r.frame?.distance === "number",
+      );
+      if (!allActiveHaveDistance) {
+        if (finishedRunners.length === 0) return [];
+        return finishedRunners.map((r, i) => ({
+          gate: r.identity.gate,
+          rank: i + 1,
+          basis: "finishOrder" as const,
+        }));
+      }
+      orderedActive = activeRunners
+        .slice()
+        .sort(
+          (a, b) =>
+            b.frame!.distance! - a.frame!.distance! ||
+            a.identity.gate - b.identity.gate,
+        )
+        .map((r) => ({ gate: r.identity.gate, basis: "distance" as const }));
+    }
+  }
+
+  const out: { gate: number; rank: number; basis: LiveStandingBasis }[] = [];
+  finishedRunners.forEach((r, idx) => {
+    out.push({
+      gate: r.identity.gate,
+      rank: idx + 1,
+      basis: "finishOrder",
+    });
+  });
+  orderedActive.forEach((entry, idx) => {
+    out.push({
+      gate: entry.gate,
+      rank: finishedRunners.length + idx + 1,
+      basis: entry.basis,
+    });
+  });
+
+  return out;
 }
 
 function handleTelemetry(
@@ -302,6 +388,7 @@ function handleTelemetry(
     ...next,
     lastSeq: message.seq,
     lastMessageAtMs: receivedAtMs,
+    lastMessageSentAtMs: message.sentAtMs,
     counters: gap ? { ...next.counters, gaps: next.counters.gaps + 1 } : next.counters,
   };
 
@@ -463,17 +550,26 @@ function handleTelemetry(
 
     case "frame": {
       if (message.raceKey !== next.raceKey) return next;
-      const runners = { ...next.runners };
-      const before = liveStandings(next);
+      const beforeStandings = liveStandings(next);
+      const beforeRankByGate = new Map(beforeStandings.map((s) => [s.gate, s.rank]));
+
+      const runners: Record<number, RunnerState> = { ...next.runners };
       for (const f of message.runners) {
         const cur = runners[f.gate];
         if (!cur) continue; // unknown gate: ignore, never invent a runner
+        const finishedNow = f.finished ?? cur.finished;
         runners[f.gate] = {
           ...cur,
-          frame: { ...cur.frame, ...f },
+          prevFrame: cur.frame,
+          // Replace with current frame cleanly so stale curOrder never bleeds into a new tick
+          frame: { ...f },
+          lastFrameSeq: message.seq,
+          lastFrameAtMs: receivedAtMs,
+          finished: finishedNow,
           finishOrder: f.finishOrder ?? cur.finishOrder,
         };
       }
+
       next = { ...next, runners };
       if (next.status === "READY" || next.status === "COUNTDOWN") {
         const moved = message.runners.some((f) => (f.distance ?? 0) > 0);
@@ -481,10 +577,36 @@ function handleTelemetry(
           next = log({ ...next, status: "RUNNING" }, { kind: "race_started", atMs: receivedAtMs });
         }
       }
-      const after = liveStandings(next);
+
+      const afterStandings = liveStandings(next);
+      const afterRankByGate = new Map(afterStandings.map((s) => [s.gate, s.rank]));
+
+      // Track per-runner rank delta (positive = gained places / overtook)
+      const updatedWithRankDelta: Record<number, RunnerState> = { ...next.runners };
+      for (const [gateKey, r] of Object.entries(updatedWithRankDelta)) {
+        const g = Number(gateKey);
+        const prevR = beforeRankByGate.get(g) ?? r.prevRank;
+        const nextR = afterRankByGate.get(g) ?? null;
+        if (prevR != null && nextR != null && prevR !== nextR) {
+          updatedWithRankDelta[g] = {
+            ...r,
+            prevRank: prevR,
+            rankDelta: prevR - nextR,
+            rankChangedAtMs: receivedAtMs,
+          };
+        } else if (nextR != null && r.prevRank === null) {
+          updatedWithRankDelta[g] = {
+            ...r,
+            prevRank: nextR,
+            rankDelta: 0,
+          };
+        }
+      }
+      next = { ...next, runners: updatedWithRankDelta };
+
       if (
-        before.length > 0 &&
-        before.map((b) => b.gate).join() !== after.map((b) => b.gate).join()
+        beforeStandings.length > 0 &&
+        beforeStandings.map((b) => b.gate).join() !== afterStandings.map((b) => b.gate).join()
       ) {
         next = log(next, { kind: "position_changed", atMs: receivedAtMs });
       }
@@ -495,18 +617,32 @@ function handleTelemetry(
       if (message.raceKey !== next.raceKey) return next;
       const cur = next.runners[message.gate];
       if (!cur || cur.usedSkillIds.includes(message.skillId)) return next;
+      const nextActiveSkills = [
+        ...cur.activeSkills,
+        {
+          skillId: message.skillId,
+          skillName: message.skillName,
+          skillKind: message.skillKind,
+          effectCategory: message.effectCategory,
+          activatedAtMs: receivedAtMs,
+        },
+      ].slice(-10);
       next = {
         ...next,
         runners: {
           ...next.runners,
-          [message.gate]: { ...cur, usedSkillIds: [...cur.usedSkillIds, message.skillId] },
+          [message.gate]: {
+            ...cur,
+            usedSkillIds: [...cur.usedSkillIds, message.skillId],
+            activeSkills: nextActiveSkills,
+          },
         },
       };
       return log(next, {
         kind: "skill_used",
         atMs: receivedAtMs,
         gate: message.gate,
-        detail: String(message.skillId),
+        detail: message.skillName ? `${message.skillName} (#${message.skillId})` : String(message.skillId),
       });
     }
 

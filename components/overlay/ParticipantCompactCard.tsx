@@ -6,6 +6,8 @@ import { getGateBadgeStyle } from "@/lib/overlayLayout";
 import type { ThemeTokens } from "@/lib/themes";
 import { hexToRgba } from "@/lib/themes";
 import { UmaArtwork } from "@/components/overlay/UmaArtwork";
+import { RunnerStatusIndicators } from "@/components/overlay/RunnerStatusIndicators";
+import { formatOrdinal } from "@/components/overlay/RealTimePositionBoard";
 
 export interface ParticipantFieldVisibility {
   showGateNumbers: boolean;
@@ -56,8 +58,19 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
       ? Math.round(metrics.playerFontPx * 1.25 + metrics.umaFontPx * 1.25 + metrics.metaFontPx * 1.25 + 6)
       : Math.max(metrics.portraitPx, Math.round(metrics.playerFontPx * 1.25 + metrics.umaFontPx * 1.25 + 4));
 
+  const identityCode =
+    participant.identityCode ??
+    (participant.identityNumber != null
+      ? String(participant.identityNumber).padStart(2, "0")
+      : participant.gateNumber != null
+        ? String(participant.gateNumber).padStart(2, "0")
+        : "–");
+  const liveRank = participant.liveRank ?? null;
+  const liveStatuses = participant.liveStatuses ?? [];
+
   return (
     <div
+      data-identity-code={identityCode}
       className="flex items-center overflow-hidden transition-all"
       style={{
         width: `${metrics.cardWidthPx}px`,
@@ -68,7 +81,9 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
         gap: `${Math.max(7, Math.round(metrics.gapPx * 1.1))}px`,
         borderRadius: "10px",
         backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.94 : 0.97),
-        border: `1px solid ${theme.border}`,
+        border: participant.isAccelerating
+          ? "1px solid rgba(250, 204, 21, 0.55)"
+          : `1px solid ${theme.border}`,
         boxShadow: theme.isDark
           ? "0 2px 8px rgba(0,0,0,0.35)"
           : "0 2px 8px rgba(36, 107, 75, 0.08)",
@@ -84,7 +99,7 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
         }}
       />
 
-      {/* Gate number badge */}
+      {/* Consistent 2-digit Identity / Gate badge (matches Live Position Board) */}
       {visibility.showGateNumbers && (
         <div
           className="shrink-0 flex items-center justify-center font-mono font-black rounded-md"
@@ -97,9 +112,13 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
             border: `1.5px solid ${gateStyle ? gateStyle.border : theme.border}`,
             lineHeight: 1,
           }}
-          title={participant.gateNumber ? `Gate ${participant.gateNumber}` : "No gate assigned"}
+          title={
+            participant.gateNumber
+              ? `No. ${identityCode} (Gate ${participant.gateNumber})`
+              : `No. ${identityCode}`
+          }
         >
-          {participant.gateNumber ?? "–"}
+          {identityCode}
         </div>
       )}
 
@@ -185,16 +204,44 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
         )}
 
         {showUmaRow && (
-          <span
-            className="font-bold whitespace-nowrap truncate leading-tight block"
-            style={{
-              fontSize: `${metrics.umaFontPx}px`,
-              color: theme.primaryDeep,
-            }}
-            title={participant.uma?.characterName || "No Uma Selected"}
-          >
-            {participant.uma?.characterName || "No Uma Selected"}
-          </span>
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span
+              className="font-bold whitespace-nowrap truncate leading-tight block"
+              style={{
+                fontSize: `${metrics.umaFontPx}px`,
+                color: theme.primaryDeep,
+              }}
+              title={participant.uma?.characterName || "No Uma Selected"}
+            >
+              {participant.uma?.characterName || "No Uma Selected"}
+            </span>
+            {liveRank !== null && (
+              <span
+                className="shrink-0 font-mono font-black rounded px-1.5 py-0.5 leading-none"
+                style={{
+                  fontSize: `${Math.max(9, metrics.metaFontPx - 1)}px`,
+                  backgroundColor:
+                    liveRank === 1
+                      ? "rgba(250, 204, 21, 0.22)"
+                      : "rgba(255, 255, 255, 0.08)",
+                  color:
+                    liveRank === 1
+                      ? "#FACC15"
+                      : liveRank === 2
+                        ? "#E2E8F0"
+                        : liveRank === 3
+                          ? "#FB923C"
+                          : theme.text,
+                  border:
+                    liveRank === 1
+                      ? "1px solid rgba(250, 204, 21, 0.55)"
+                      : `1px solid ${theme.border}`,
+                }}
+              >
+                {participant.liveFinished ? `FIN ${formatOrdinal(liveRank)}` : formatOrdinal(liveRank)}
+              </span>
+            )}
+          </div>
         )}
 
         {showOutfitRow && (
@@ -219,17 +266,24 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
                   ? "Original"
                   : "—")}
             </span>
-            {participant.uma?.outfitName && participant.uma?.rankScore != null && (
-              <span
-                className="shrink-0 font-mono font-bold leading-none"
-                style={{
-                  fontSize: `${Math.max(8, metrics.metaFontPx - 1)}px`,
-                  color: theme.accentYellow,
-                }}
-              >
-                ★ {participant.uma.rankScore.toLocaleString()}
-              </span>
-            )}
+            <div className="flex items-center gap-1 shrink-0">
+              {liveStatuses.length > 0 && (
+                <RunnerStatusIndicators statuses={liveStatuses} compact={true} />
+              )}
+              {liveStatuses.length === 0 &&
+                participant.uma?.outfitName &&
+                participant.uma?.rankScore != null && (
+                  <span
+                    className="shrink-0 font-mono font-bold leading-none"
+                    style={{
+                      fontSize: `${Math.max(8, metrics.metaFontPx - 1)}px`,
+                      color: theme.accentYellow,
+                    }}
+                  >
+                    ★ {participant.uma.rankScore.toLocaleString()}
+                  </span>
+                )}
+            </div>
           </div>
         )}
       </div>

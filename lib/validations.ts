@@ -487,3 +487,36 @@ export const SpotlightEntryReorderSchema = z.object({
     )
     .min(1),
 });
+
+// =========================================================================
+// MANUAL RACE RESULT ARCHIVE (Committee Documentation — Never Auto-Standings)
+// =========================================================================
+export const RaceArchiveEntrySchema = z.object({
+  participantNumber: z.number().int().min(1).max(18),
+  gate: z.number().int().min(1).max(18).optional().nullable(),
+  playerName: z.string().trim().min(1).max(120),
+  umaName: z.string().trim().min(1).max(120),
+  teamName: z.string().trim().max(120).optional().nullable(),
+  finalPosition: z.number().int().min(1).max(18),
+  telemetryRank: z.number().int().min(1).max(18).optional().nullable(),
+  note: z.string().trim().max(200).optional().nullable(),
+});
+
+export const RaceResultArchiveCreateSchema = z.object({
+  matchId: z.string().min(1).optional().nullable(),
+  raceNumber: z.number().int().min(1).max(999).default(1),
+  raceTitle: z.string().trim().max(140).optional().nullable(),
+  trackName: z.string().trim().max(100).optional().nullable(),
+  raceType: z.string().trim().max(40).optional().nullable(),
+  distance: z.number().int().min(400).max(6000).optional().nullable(),
+  weather: z.string().trim().max(40).optional().nullable(),
+  trackCondition: z.string().trim().max(40).optional().nullable(),
+  raceDate: z.string().datetime().optional().nullable(),
+  committeeNotes: z.string().trim().max(1500).optional().nullable(),
+  telemetryRef: z.record(z.string(), z.unknown()).optional().nullable(),
+  entries: z.array(RaceArchiveEntrySchema).min(1).max(18),
+});
+
+export const RaceResultArchiveUpdateSchema = RaceResultArchiveCreateSchema.partial().extend({
+  archiveId: z.string().min(1),
+});

@@ -118,6 +118,16 @@ export const RunnerFrameSchema = z.object({
   maxHp: finiteNumber.positive().optional(),
   phase: RacePhaseSchema.optional(),
   curOrder: z.number().int().min(1).max(MAX_RUNNERS).optional(),
+  rawCurOrder: z.number().int().min(0).max(MAX_RUNNERS).optional(),
+  accel: finiteNumber.optional(),
+  isStartDash: z.boolean().optional(),
+  isLastSpurt: z.boolean().optional(),
+  isClog: z.boolean().optional(),
+  isBadStart: z.boolean().optional(),
+  isGoodStart: z.boolean().optional(),
+  isCompeteFight: z.boolean().optional(),
+  isCompeteTop: z.boolean().optional(),
+  temptationMode: z.number().int().min(0).max(16).optional(),
   finished: z.boolean().optional(),
   finishOrder: z.number().int().min(1).max(MAX_RUNNERS).optional(),
 });
@@ -179,12 +189,24 @@ export const FrameSchema = z.object({
   runners: z.array(RunnerFrameSchema).min(1).max(MAX_RUNNERS),
 });
 
+export const SkillEffectCategorySchema = z.enum([
+  "acceleration",
+  "speed",
+  "recovery",
+  "debuff",
+  "other",
+]);
+export type SkillEffectCategory = z.infer<typeof SkillEffectCategorySchema>;
+
 export const SkillUsedSchema = z.object({
   ...envelope,
   type: z.literal("skill_used"),
   raceKey: z.string().min(1).max(64),
   gate,
   skillId: z.number().int().positive(),
+  skillName: z.string().max(120).optional(),
+  skillKind: z.string().max(32).optional(),
+  effectCategory: SkillEffectCategorySchema.optional(),
 });
 
 export const RunnerFinishedSchema = z.object({

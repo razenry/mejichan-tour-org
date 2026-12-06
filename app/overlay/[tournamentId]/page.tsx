@@ -20,7 +20,7 @@ export default function DynamicOverlayPage({
   params: Promise<{ tournamentId: string }>;
 }) {
   const { tournamentId } = use(params);
-  const { data } = useOverlayRealtime(tournamentId);
+  const { data, connectionStatus } = useOverlayRealtime(tournamentId);
 
   // Keep transparent while initializing so OBS browser source never flashes opaque boxes
   if (!data) {
@@ -50,7 +50,7 @@ export default function DynamicOverlayPage({
       case "pre_race_spotlight":
         return <BigThreeOverlay data={data} mode="pre_race" />;
       case "live":
-        return <LiveOverlay data={data} />;
+        return <LiveOverlay data={data} connectionStatus={connectionStatus} />;
       case "result":
         return <ResultOverlay data={data} />;
       case "post_race_spotlight":

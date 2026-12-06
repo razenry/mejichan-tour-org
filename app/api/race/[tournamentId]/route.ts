@@ -46,14 +46,21 @@ export async function GET(
     }
 
     const snapshot = await getRaceSnapshot(tournamentId, matchId);
-    const officialResult = matchId ? await getLatestOfficialResult(matchId) : null;
-    const corrections = matchId
-      ? await prisma.placementCorrection.findMany({
-          where: { matchId },
-          orderBy: { toVersion: "desc" },
-          take: 20,
-        })
-      : [];
+    const [officialResult, corrections, archives] = await Promise.all([
+      matchId ? getLatestOfficialResult(matchId) : Promise.resolve(null),
+      matchId
+        ? prisma.placementCorrection.findMany({
+            where: { matchId },
+            orderBy: { toVersion: "desc" },
+            take: 20,
+          })
+        : Promise.resolve([]),
+      prisma.raceResultArchive.findMany({
+        where: matchId ? { matchId } : { tournamentId },
+        orderBy: [{ raceDate: "desc" }, { createdAt: "desc" }],
+        take: 20,
+      }),
+    ]);
 
     // Hydrate latest confirmed RoomSession from Postgres when in-memory room cleared
     // (e.g., operator left lobby screen or server restarted) so Race Control can still
@@ -122,6 +129,7 @@ export async function GET(
         persistedConfirmedRoom,
         officialResult,
         corrections,
+        archives,
         scoringRules,
         presentationMode,
         preRaceBigThree,

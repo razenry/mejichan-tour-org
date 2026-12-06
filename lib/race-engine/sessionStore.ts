@@ -12,10 +12,123 @@ import {
   computeProvisionalPlacement,
   type ProvisionalResult,
 } from "@/lib/race-engine/placement";
+import {
+  deriveRunnerStatuses,
+  SKILL_EFFECT_TTL_MS,
+  type RunnerStatusEffect,
+} from "@/lib/race-engine/status";
 import type { TelemetryMessage } from "@/lib/telemetry/schema";
 
-const FRAME_BROADCAST_INTERVAL_MS = 150;
+const FRAME_BROADCAST_INTERVAL_MS = 100;
 export const DEFAULT_STALE_AFTER_MS = 5000;
+
+export interface SerializedLiveRunner {
+  gate: number;
+  charaName: string;
+  trainerName: string | null;
+  charaId: number | null;
+  cardId: number | null;
+  trainedCharaId: number | null;
+  viewerId: number | null;
+  curOrder: number | null;
+  rawCurOrder: number | null;
+  distance: number | null;
+  speed: number | null;
+  accel: number | null;
+  hp: number | null;
+  maxHp: number | null;
+  phase: string | null;
+  finished: boolean;
+  finishOrder: number | null;
+  isAccelerating: boolean;
+  statuses: RunnerStatusEffect[];
+  recentSkill: { skillId: number; skillName?: string; effectCategory?: string } | null;
+  rankDelta: number;
+  rankChangedAtMs: number | null;
+  lastFrameSeq: number | null;
+  lastFrameAtMs: number | null;
+}
+
+export interface SerializedLiveRacePayload {
+  status: RaceSessionState["status"];
+  simulated: boolean;
+  stale: boolean;
+  raceKey: string | null;
+  courseDistance: number | null;
+  lastSeq: number;
+  lastMessageAtMs: number | null;
+  lastMessageSentAtMs: number | null;
+  sourceKind: string | null;
+  standings: ReturnType<typeof liveStandings>;
+  runners: SerializedLiveRunner[];
+}
+
+export function serializeLiveRacePayload(
+  state: RaceSessionState,
+  nowMs = Date.now(),
+): SerializedLiveRacePayload {
+  return {
+    status: state.status,
+    simulated: state.simulated,
+    stale: state.stale,
+    raceKey: state.raceKey,
+    courseDistance: state.courseDistance,
+    lastSeq: state.lastSeq,
+    lastMessageAtMs: state.lastMessageAtMs,
+    lastMessageSentAtMs: state.lastMessageSentAtMs,
+    sourceKind: state.source?.kind ?? null,
+    standings: liveStandings(state),
+    runners: Object.values(state.runners).map((r) => {
+      const statuses = deriveRunnerStatuses(
+        {
+          frame: r.frame,
+          prevFrame: r.prevFrame,
+          finished: r.finished,
+          activeSkills: r.activeSkills,
+        },
+        nowMs,
+      );
+      const isAccelerating = statuses.some((s) => s.kind === "acceleration");
+      const latestActiveSkill =
+        r.activeSkills.length > 0
+          ? r.activeSkills.filter((sk) => nowMs - sk.activatedAtMs <= SKILL_EFFECT_TTL_MS).at(-1) ?? null
+          : null;
+
+      return {
+        gate: r.identity.gate,
+        charaName: r.identity.charaName,
+        trainerName: r.identity.trainerName ?? null,
+        charaId: r.identity.charaId ?? null,
+        cardId: r.identity.cardId ?? null,
+        trainedCharaId: r.identity.trainedCharaId ?? null,
+        viewerId: r.identity.viewerId ?? null,
+        curOrder: r.frame?.curOrder ?? null,
+        rawCurOrder: r.frame?.rawCurOrder ?? null,
+        distance: r.frame?.distance ?? null,
+        speed: r.frame?.speed ?? null,
+        accel: r.frame?.accel ?? null,
+        hp: r.frame?.hp ?? null,
+        maxHp: r.frame?.maxHp ?? null,
+        phase: r.frame?.phase ?? null,
+        finished: r.finished,
+        finishOrder: r.finishOrder,
+        isAccelerating,
+        statuses,
+        recentSkill: latestActiveSkill
+          ? {
+              skillId: latestActiveSkill.skillId,
+              skillName: latestActiveSkill.skillName,
+              effectCategory: latestActiveSkill.effectCategory,
+            }
+          : null,
+        rankDelta: r.rankDelta,
+        rankChangedAtMs: r.rankChangedAtMs,
+        lastFrameSeq: r.lastFrameSeq,
+        lastFrameAtMs: r.lastFrameAtMs,
+      };
+    }),
+  };
+}
 
 interface TournamentRuntime {
   state: RaceSessionState;
@@ -109,34 +222,19 @@ class RaceSessionStore {
     }
 
     if (statusChanged || hasMeaningfulEvent) {
+      const livePayload = serializeLiveRacePayload(nextState, nowMs);
       realtimeHub.broadcast(tournamentId, "race_state_updated", {
-        status: nextState.status,
-        stale: nextState.stale,
-        simulated: nextState.simulated,
-        raceKey: nextState.raceKey,
+        ...livePayload,
         room: nextState.room,
-        standings: liveStandings(nextState),
         events: newEvents,
       });
       rt.lastFrameBroadcastAtMs = nowMs;
     } else if (isFrame && nowMs - rt.lastFrameBroadcastAtMs >= FRAME_BROADCAST_INTERVAL_MS) {
-      realtimeHub.broadcast(tournamentId, "race_frame", {
-        status: nextState.status,
-        courseDistance: nextState.courseDistance,
-        standings: liveStandings(nextState),
-        runners: Object.values(nextState.runners).map((r) => ({
-          gate: r.identity.gate,
-          charaName: r.identity.charaName,
-          trainerName: r.identity.trainerName ?? null,
-          charaId: r.identity.charaId ?? null,
-          curOrder: r.frame?.curOrder ?? null,
-          distance: r.frame?.distance ?? null,
-          phase: r.frame?.phase ?? null,
-          finished: r.finished,
-          finishOrder: r.finishOrder,
-        })),
-        lastMessageAtMs: nextState.lastMessageAtMs,
-      });
+      realtimeHub.broadcast(
+        tournamentId,
+        "race_frame",
+        serializeLiveRacePayload(nextState, nowMs),
+      );
       rt.lastFrameBroadcastAtMs = nowMs;
     }
 
@@ -170,6 +268,22 @@ class RaceSessionStore {
       nowMs: Date.now(),
       staleAfterMs,
     });
+  }
+
+  /** Fast non-DB stale evaluation called on polling/API reads so stale state never lags. */
+  evaluateStaleInMemory(tournamentId: string, staleAfterMs = DEFAULT_STALE_AFTER_MS): RaceSessionState {
+    const rt = this.getOrCreate(tournamentId);
+    const nowMs = Date.now();
+    const nextState = applyEvent(rt.state, { type: "tick", nowMs, staleAfterMs });
+    if (nextState !== rt.state) {
+      rt.state = nextState;
+      realtimeHub.broadcast(tournamentId, "race_state_updated", {
+        ...serializeLiveRacePayload(nextState, nowMs),
+        room: nextState.room,
+        events: nextState.timeline.slice(-1),
+      });
+    }
+    return rt.state;
   }
 
   private async persistTransition(
