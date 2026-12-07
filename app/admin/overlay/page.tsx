@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { OverlayPreviewFrame } from "@/components/admin/OverlayPreviewFrame";
 import { useTournaments } from "@/lib/useTournaments";
@@ -325,12 +326,18 @@ export default function OverlayHubPage() {
   if (!tournament) {
     return (
       <AdminShell>
-        <div className="max-w-xl mx-auto mt-16 p-8 rounded-2xl bg-[#12101A] border border-[#2A253D] text-center space-y-3">
+        <div className="max-w-xl mx-auto mt-16 p-8 rounded-2xl bg-[#12101A] border border-[#2A253D] text-center space-y-4">
           <Radio className="w-10 h-10 mx-auto text-[#FACC15]" />
           <h1 className="text-xl font-black font-display">Belum Ada Turnamen</h1>
           <p className="text-xs text-zinc-400">
             Buat turnamen terlebih dahulu di menu Tournament Setup agar URL OBS Overlay tersedia.
           </p>
+          <Link
+            href="/admin/tournaments"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-xl text-xs font-extrabold bg-[#FACC15] hover:bg-[#FDE047] text-[#09080D] transition-colors"
+          >
+            Buka Tournament Setup →
+          </Link>
         </div>
       </AdminShell>
     );

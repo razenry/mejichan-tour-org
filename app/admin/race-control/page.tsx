@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { OverlayPreviewFrame } from "@/components/admin/OverlayPreviewFrame";
 import { useTournaments } from "@/lib/useTournaments";
@@ -38,6 +39,7 @@ import {
   Link2,
   Lock,
   Monitor,
+  Plus,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -45,6 +47,7 @@ import {
   ShieldAlert,
   Shuffle,
   Sparkles,
+  Trophy,
   User,
   Wifi,
   WifiOff,
@@ -258,6 +261,9 @@ export default function RaceControlPage() {
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [quickTourneyName, setQuickTourneyName] = useState("");
+  const [quickTourneyErr, setQuickTourneyErr] = useState<string | null>(null);
+  const [creatingTourney, setCreatingTourney] = useState(false);
 
   // Manual Race Result Recording & PDF Documentation state (non-standings archive)
   const [editingArchiveId, setEditingArchiveId] = useState<string | null>(null);
@@ -931,13 +937,118 @@ export default function RaceControlPage() {
   const previewPointsForRank = (rank: number) =>
     pointsDraft[rank - 1] ?? defaultPtsDraft;
 
-  if (!loaded) return <DashboardSkeleton />;
-  if (error) return <ErrorState message={error} onRetry={refreshTournaments} />;
+  const handleQuickCreateTournament = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickTourneyName.trim();
+    if (!trimmed) return;
+    setCreatingTourney(true);
+    setQuickTourneyErr(null);
+    try {
+      const res = await fetch("/api/tournaments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmed,
+          day: "Day 1",
+          stage: "Group Stage",
+          status: "Upcoming",
+          maxPlayersPerMatch: 18,
+          maxPlayersPerTeam: 18,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setQuickTourneyErr(json.error || "Gagal membuat turnamen.");
+        return;
+      }
+      setQuickTourneyName("");
+      if (json.data?.id) setSelectedTournamentId(json.data.id);
+      await refreshTournaments();
+    } catch {
+      setQuickTourneyErr("Gagal terhubung ke server.");
+    } finally {
+      setCreatingTourney(false);
+    }
+  };
+
+  if (!loaded) {
+    return (
+      <AdminShell loading>
+        <DashboardSkeleton />
+      </AdminShell>
+    );
+  }
+  if (error) {
+    return (
+      <AdminShell>
+        <ErrorState message={error} onRetry={refreshTournaments} />
+      </AdminShell>
+    );
+  }
   if (!activeTournament) {
     return (
-      <div className="p-10 text-center text-zinc-400">
-        Create a tournament first before opening Race Control.
-      </div>
+      <AdminShell>
+        <div className="max-w-xl mx-auto mt-12 p-8 rounded-2xl bg-[#12101A] border border-[#2A253D] shadow-2xl space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-[#FACC15]/15 border border-[#FACC15]/40 text-[#FACC15]">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-black font-display text-white">
+                Belum Ada Turnamen di Workspace Anda
+              </h1>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Buat turnamen pertama Anda langsung di sini untuk mulai memakai Broadcast Control & OBS Overlay.
+              </p>
+            </div>
+          </div>
+
+          {quickTourneyErr && (
+            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-medium">
+              {quickTourneyErr}
+            </div>
+          )}
+
+          <form onSubmit={handleQuickCreateTournament} className="space-y-3">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-zinc-300">Nama Turnamen</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={100}
+                value={quickTourneyName}
+                onChange={(e) => setQuickTourneyName(e.target.value)}
+                placeholder="Contoh: OJOL CUP 2026"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#191624] border border-[#2A253D] focus:border-[#FACC15] focus:outline-none text-sm font-semibold text-white placeholder:text-zinc-500"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={creatingTourney}
+              className="w-full py-2.5 rounded-xl font-extrabold text-sm bg-[#FACC15] hover:bg-[#FDE047] disabled:opacity-60 text-[#09080D] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{creatingTourney ? "Membuat Turnamen..." : "Buat Turnamen & Buka Race Control"}</span>
+            </button>
+          </form>
+
+          <div className="pt-4 border-t border-[#2A253D] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <Link
+              href="/admin/tournaments"
+              className="px-3 py-2 rounded-lg bg-[#191624] hover:bg-white/10 border border-[#2A253D] font-bold text-zinc-200 transition-colors"
+            >
+              Buka Tournament Setup →
+            </Link>
+            <Link
+              href="/admin/settings"
+              className="px-3 py-2 rounded-lg bg-[#191624] hover:bg-white/10 border border-[#2A253D] font-bold text-zinc-300 transition-colors"
+            >
+              Workspace Settings & Installer
+            </Link>
+          </div>
+        </div>
+      </AdminShell>
     );
   }
 

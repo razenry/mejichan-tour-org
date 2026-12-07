@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 interface UseTournamentsResult<T> {
   tournaments: T[];
@@ -23,6 +24,7 @@ export function useTournaments<T>(
   pollMs = 0,
   options?: { compact?: boolean },
 ): UseTournamentsResult<T> {
+  const router = useRouter();
   const compact = options?.compact ?? false;
   const [tournaments, setTournaments] = useState<T[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -38,6 +40,14 @@ export function useTournaments<T>(
     const run = (async () => {
       try {
         const res = await fetch(url, { cache: "no-store" });
+        if (res.status === 401) {
+          const nextPath =
+            typeof window !== "undefined"
+              ? `${window.location.pathname}${window.location.search}`
+              : "/admin/race-control";
+          router.replace(`/login?next=${encodeURIComponent(nextPath)}`);
+          return;
+        }
         const text = await res.text();
         if (!res.ok) throw new Error(`Server error (${res.status})`);
         if (text !== lastText.current) {
@@ -57,7 +67,7 @@ export function useTournaments<T>(
     })();
     inflight.current = run;
     return run;
-  }, [compact]);
+  }, [compact, router]);
 
   useEffect(() => {
     queueMicrotask(() => {
