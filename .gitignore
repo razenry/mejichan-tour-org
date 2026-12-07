@@ -37,6 +37,7 @@ yarn-error.log*
 # database backups & local installer build output
 /backups
 /installer/dist
+/installer/internal/payload/winhttp.dll.gz
 
 # vercel
 .vercel

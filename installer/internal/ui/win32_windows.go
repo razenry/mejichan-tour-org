@@ -14,6 +14,7 @@ import (
 	"umamusume-integration-installer/internal/detector"
 	"umamusume-integration-installer/internal/engine"
 	"umamusume-integration-installer/internal/manifest"
+	"umamusume-integration-installer/internal/payload"
 )
 
 var (
@@ -60,9 +61,10 @@ const (
 	wsBorder           = 0x00800000
 	wsExClientEdge     = 0x00000200
 
-	bsAutoCheckBox = 0x00000003
+	bsAutoCheckBox  = 0x00000003
 	bsDefPushButton = 0x00000001
-	esMultiline    = 0x0004
+	ssNoPrefix      = 0x00000080
+	esMultiline     = 0x0004
 	esAutoVScroll  = 0x0040
 	esReadOnly     = 0x0800
 
@@ -269,6 +271,22 @@ func (a *appWindow) runInstall(isRepair bool) {
 	}
 
 	src := engine.FindSourcePayload(a.exeDir, a.manifest.Component.TargetFileName)
+	var cleanupExtracted string
+	if src == "" && payload.HasEmbedded() {
+		a.appendLogLine("Mengekstrak paket DLL terverifikasi dari installer mandiri...")
+		extracted, err := payload.ExtractEmbedded(filepath.Join(a.stateDir, "tmp"))
+		if err != nil {
+			a.appendLogLine("ERROR: " + err.Error())
+			procMessageBoxW.Call(a.hwnd, uintptr(unsafe.Pointer(utf16Ptr(err.Error()))), uintptr(unsafe.Pointer(utf16Ptr("Instalasi Gagal"))), mbOK|mbIconError)
+			return
+		}
+		src = extracted
+		cleanupExtracted = extracted
+	}
+	if cleanupExtracted != "" {
+		defer os.Remove(cleanupExtracted)
+	}
+
 	a.setProgress(5)
 	receipt, err := engine.InstallOrRepair(
 		dir,
@@ -421,19 +439,19 @@ func RunGUI(m *manifest.Manifest) error {
 	}
 	activeApp = app
 
-	// Header & Version Info
-	createCtrl("STATIC", fmt.Sprintf("★ %s", m.InstallerName), 0, 0, 20, 16, 610, 28, 0, hBoldFont)
-	createCtrl("STATIC", fmt.Sprintf("Versi %s (%s) — Pemasangan DLL Terverifikasi SHA-256 + Backup & Rollback Otomatis", m.Version, m.ReleasedAt), 0, 0, 20, 46, 610, 20, 0, hFont)
-	app.hStatus = createCtrl("STATIC", "Status: Memeriksa instalasi game...", 0, 0, 20, 74, 610, 22, 0, hFont)
+	// Header & Version Info (SS_NOPREFIX keeps '&' literal instead of underline mnemonic)
+	createCtrl("STATIC", fmt.Sprintf("★ %s", m.InstallerName), 0, ssNoPrefix, 20, 16, 610, 28, 0, hBoldFont)
+	createCtrl("STATIC", fmt.Sprintf("Versi %s (%s) — Pemasangan DLL Terverifikasi SHA-256 + Backup & Rollback Otomatis", m.Version, m.ReleasedAt), 0, ssNoPrefix, 20, 46, 610, 20, 0, hFont)
+	app.hStatus = createCtrl("STATIC", "Status: Memeriksa instalasi game...", 0, ssNoPrefix, 20, 74, 610, 22, 0, hFont)
 
 	// Game Directory Selector
-	createCtrl("STATIC", "Direktori Instalasi Uma Musume (Steam / Custom):", 0, 0, 20, 106, 400, 20, 0, hFont)
+	createCtrl("STATIC", "Direktori Instalasi Uma Musume (Steam / Custom):", 0, ssNoPrefix, 20, 106, 400, 20, 0, hFont)
 	app.hDirEdit = createCtrl("EDIT", "", wsExClientEdge, wsTabStop, 20, 128, 430, 26, idEditDir, hFont)
 	createCtrl("BUTTON", "Browse...", 0, wsTabStop, 458, 128, 82, 26, idBtnBrowse, hFont)
 	createCtrl("BUTTON", "Deteksi", 0, wsTabStop, 548, 128, 82, 26, idBtnDetect, hFont)
 
 	// Component Checkboxes
-	createCtrl("STATIC", "Komponen & Pemeriksaan:", 0, 0, 20, 166, 300, 20, 0, hFont)
+	createCtrl("STATIC", "Komponen & Pemeriksaan:", 0, ssNoPrefix, 20, 166, 300, 20, 0, hFont)
 	app.hChkDll = createCtrl("BUTTON", fmt.Sprintf("%s (%s)", m.Component.Name, m.Component.Version), 0, bsAutoCheckBox|wsTabStop, 28, 190, 580, 22, idChkDll, hFont)
 	app.hChkVC = createCtrl("BUTTON", "Periksa Microsoft Visual C++ 2015-2022 Redistributable (x64)", 0, bsAutoCheckBox|wsTabStop, 28, 214, 580, 22, idChkVCRedist, hFont)
 	app.hChkBackup = createCtrl("BUTTON", "Backup otomatis file lama sebelum pemasangan (disarankan)", 0, bsAutoCheckBox|wsTabStop, 28, 238, 580, 22, idChkBackup, hFont)

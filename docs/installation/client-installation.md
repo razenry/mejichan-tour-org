@@ -14,7 +14,7 @@ Panduan pemasangan untuk penyelenggara turnamen / operator Windows agar dapat me
 1. Login ke dashboard aplikasi Anda (`https://<domain-anda>/login`).
 2. Buka menu **Workspace Settings** (`/admin/settings`).
 3. Pada kartu **Uma Musume Integration Installer**, klik tombol **Unduh UmaMusumeIntegrationInstaller.exe**.
-4. Simpan paket installer beserta folder `payload/` resmi (jika didistribusikan sebagai arsip ZIP bersama `winhttp.dll`).
+4. Jalankan langsung file `UmaMusumeIntegrationInstaller.exe` — installer bersifat mandiri (*self-contained*), sudah menyertakan paket `winhttp.dll` resmi terkompresi dan terverifikasi SHA-256 tanpa perlu folder `payload/` terpisah.
 
 ## 3. Memverifikasi Integritas Installer
 Buka PowerShell di folder tempat file diunduh dan cocokkan hash SHA-256 dengan nilai resmi di dashboard:
