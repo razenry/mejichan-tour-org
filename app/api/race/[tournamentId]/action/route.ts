@@ -152,11 +152,26 @@ export async function POST(
           participants: activeRoster,
         });
       }
+      const prevOverlay = await prisma.overlaySettings.findUnique({
+        where: { tournamentId },
+        select: { currentMatchId: true },
+      });
+      const matchSwitched = Boolean(
+        prevOverlay?.currentMatchId && prevOverlay.currentMatchId !== data.matchId,
+      );
       await prisma.overlaySettings.upsert({
         where: { tournamentId },
         update: {
           currentMatchId: data.matchId,
           ...(data.publishLobby ? { overlayMode: "lobby" } : {}),
+          ...(matchSwitched
+            ? {
+                preRaceBigThree: Prisma.JsonNull,
+                bigThreeRevealStep: null,
+                focusedUmaKey: null,
+                focusedResultRank: null,
+              }
+            : {}),
         },
         create: {
           tournamentId,
@@ -228,9 +243,27 @@ export async function POST(
         },
         { matchId: data.matchId },
       );
+      const prevOverlayForReassign = await prisma.overlaySettings.findUnique({
+        where: { tournamentId },
+        select: { currentMatchId: true },
+      });
+      const reassignedToNewMatch = Boolean(
+        prevOverlayForReassign?.currentMatchId &&
+          prevOverlayForReassign.currentMatchId !== data.matchId,
+      );
       await prisma.overlaySettings.upsert({
         where: { tournamentId },
-        update: { currentMatchId: data.matchId },
+        update: {
+          currentMatchId: data.matchId,
+          ...(reassignedToNewMatch
+            ? {
+                preRaceBigThree: Prisma.JsonNull,
+                bigThreeRevealStep: null,
+                focusedUmaKey: null,
+                focusedResultRank: null,
+              }
+            : {}),
+        },
         create: { tournamentId, currentMatchId: data.matchId, overlayMode: "lobby" },
       });
       realtimeHub.broadcast(tournamentId, "overlay_updated", { currentMatchId: data.matchId });
@@ -246,11 +279,28 @@ export async function POST(
     }
 
     case "set_presentation_mode": {
+      const prevOverlay = await prisma.overlaySettings.findUnique({
+        where: { tournamentId },
+        select: { currentMatchId: true },
+      });
+      const switchedMatch = Boolean(
+        data.currentMatchId &&
+          prevOverlay?.currentMatchId &&
+          prevOverlay.currentMatchId !== data.currentMatchId,
+      );
       const updated = await prisma.overlaySettings.upsert({
         where: { tournamentId },
         update: {
           overlayMode: data.overlayMode,
           ...(data.currentMatchId !== undefined ? { currentMatchId: data.currentMatchId } : {}),
+          ...(switchedMatch
+            ? {
+                preRaceBigThree: Prisma.JsonNull,
+                bigThreeRevealStep: null,
+                focusedUmaKey: null,
+                focusedResultRank: null,
+              }
+            : {}),
           ...(data.idleAnnouncement !== undefined
             ? { idleAnnouncement: data.idleAnnouncement }
             : {}),

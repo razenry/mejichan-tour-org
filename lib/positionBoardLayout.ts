@@ -53,7 +53,7 @@ export function computePositionBoardLayout(
   let maxStatusBadges: number;
 
   if (columns === 1) {
-    colWidth = isCompact ? 252 : safeCount <= 6 ? 292 : 280;
+    colWidth = isCompact ? 248 : safeCount <= 6 ? 286 : 274;
     colGap = 0;
     rowHeight = isCompact
       ? safeCount <= 6
@@ -62,16 +62,16 @@ export function computePositionBoardLayout(
       : safeCount <= 6
         ? 42
         : 38;
-    rowGap = isCompact ? 4 : 5;
+    rowGap = isCompact ? 5 : 6;
     rankFontPx = isCompact ? 11 : 12;
     idFontPx = isCompact ? 12 : 13;
     nameFontPx = isCompact ? 10 : 11;
     maxStatusBadges = 3;
   } else {
-    colWidth = isCompact ? 204 : 242;
-    colGap = isCompact ? 6 : 8;
-    rowHeight = isCompact ? 31 : 36;
-    rowGap = isCompact ? 4 : 5;
+    colWidth = isCompact ? 196 : 234;
+    colGap = isCompact ? 16 : 20;
+    rowHeight = isCompact ? 32 : 36;
+    rowGap = isCompact ? 5 : 6;
     rankFontPx = isCompact ? 10 : 11;
     idFontPx = isCompact ? 11 : 12;
     nameFontPx = isCompact ? 9 : 10;
@@ -80,7 +80,7 @@ export function computePositionBoardLayout(
 
   const rowStride = rowHeight + rowGap;
   const innerWidth = columns * colWidth + (columns - 1) * colGap;
-  const boardWidth = innerWidth + 16; // 8px left + 8px right p-2 container padding
+  const boardWidth = innerWidth + 28; // 10px left + 18px right gutter for pop-out status emblems
   const listHeight = rowsPerCol > 0 ? rowsPerCol * rowStride - rowGap : 0;
   const estimatedTotalHeight = listHeight + (isCompact ? 96 : 108);
 

@@ -111,6 +111,12 @@ describe("Live Race Overlay Refinement — 15 QA Scenarios", () => {
             effectCategory: "recovery",
             activatedAtMs: startMs - 400,
           },
+          {
+            skillId: 9002,
+            skillName: "Mystifying Murmur",
+            effectCategory: "debuff",
+            activatedAtMs: startMs - 300,
+          },
         ],
         rankDelta: 2,
         rankChangedAtMs: startMs - 300,
@@ -121,6 +127,7 @@ describe("Live Race Overlay Refinement — 15 QA Scenarios", () => {
     const kinds = activeConcurrent.map((s) => s.kind);
     expect(kinds).toContain("skill_activation");
     expect(kinds).toContain("acceleration");
+    expect(kinds).toContain("rushed");
     expect(kinds).toContain("debuff");
     expect(kinds).toContain("stamina_problem");
     expect(kinds).toContain("recovery");
@@ -130,7 +137,8 @@ describe("Live Race Overlay Refinement — 15 QA Scenarios", () => {
     const expectedOrder = sortRunnerStatusesByPriority(activeConcurrent).map((s) => s.kind);
     expect(kinds).toEqual(expectedOrder);
     expect(kinds.indexOf("skill_activation")).toBeLessThan(kinds.indexOf("acceleration"));
-    expect(kinds.indexOf("acceleration")).toBeLessThan(kinds.indexOf("debuff"));
+    expect(kinds.indexOf("acceleration")).toBeLessThan(kinds.indexOf("rushed"));
+    expect(kinds.indexOf("rushed")).toBeLessThan(kinds.indexOf("debuff"));
     expect(kinds.indexOf("debuff")).toBeLessThan(kinds.indexOf("stamina_problem"));
     expect(kinds.indexOf("stamina_problem")).toBeLessThan(kinds.indexOf("recovery"));
     expect(kinds.indexOf("recovery")).toBeLessThan(kinds.indexOf("overtake"));

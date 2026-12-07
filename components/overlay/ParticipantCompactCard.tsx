@@ -6,7 +6,11 @@ import { getGateBadgeStyle } from "@/lib/overlayLayout";
 import type { ThemeTokens } from "@/lib/themes";
 import { hexToRgba } from "@/lib/themes";
 import { UmaArtwork } from "@/components/overlay/UmaArtwork";
-import { RunnerStatusIndicators } from "@/components/overlay/RunnerStatusIndicators";
+import {
+  resolveDominantBarStatus,
+  RunnerStatusIndicators,
+  STATUS_VISUAL_THEME,
+} from "@/components/overlay/RunnerStatusIndicators";
 import { formatOrdinal } from "@/components/overlay/RealTimePositionBoard";
 
 export interface ParticipantFieldVisibility {
@@ -75,10 +79,12 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
   const isOvertaking = rankDelta > 0 && !participant.liveFinished;
   const isDropping = rankDelta < 0 && !participant.liveFinished;
   const hasSkillActive = liveStatuses.some((s) => s.kind === "skill_activation");
+  const dominantStatus = participant.liveFinished ? null : resolveDominantBarStatus(liveStatuses);
+  const dominantTheme = dominantStatus ? STATUS_VISUAL_THEME[dominantStatus.kind] : null;
   const isPortraitHighlighted =
     !reducedMotion &&
     !telemetryFrozen &&
-    (Boolean(participant.isAccelerating) || hasSkillActive);
+    (Boolean(participant.isAccelerating) || hasSkillActive || dominantStatus?.kind === "recovery");
   const cardPulseCls =
     reducedMotion || telemetryFrozen
       ? ""
@@ -92,7 +98,7 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
     <div
       data-identity-code={identityCode}
       data-live-rank={liveRank ?? "pending"}
-      className={`uma-roster-card flex items-center overflow-hidden ${cardPulseCls}`}
+      className={`uma-roster-card relative flex items-center overflow-hidden ${cardPulseCls}`}
       style={{
         width: `${metrics.cardWidthPx}px`,
         minWidth: `${metrics.cardWidthPx}px`,
@@ -102,18 +108,26 @@ export const ParticipantCompactCard = memo(function ParticipantCompactCard({
         gap: `${Math.max(7, Math.round(metrics.gapPx * 1.1))}px`,
         borderRadius: "10px",
         backgroundColor: hexToRgba(theme.surface, theme.isDark ? 0.94 : 0.97),
-        border: participant.isAccelerating
-          ? "1px solid rgba(250, 204, 21, 0.58)"
+        border: dominantTheme
+          ? `1px solid ${dominantTheme.barBorder}`
           : isOvertaking
             ? "1px solid rgba(52, 211, 153, 0.52)"
             : `1px solid ${theme.border}`,
-        boxShadow: participant.isAccelerating
-          ? "0 0 12px rgba(250, 204, 21, 0.22)"
-          : theme.isDark
-            ? "0 2px 8px rgba(0,0,0,0.35)"
-            : "0 2px 8px rgba(36, 107, 75, 0.08)",
+        boxShadow:
+          dominantTheme && dominantTheme.barShadow !== "none"
+            ? dominantTheme.barShadow
+            : theme.isDark
+              ? "0 2px 8px rgba(0,0,0,0.35)"
+              : "0 2px 8px rgba(36, 107, 75, 0.08)",
       }}
     >
+      {/* Subtle elemental sheen overlay inside live roster card when status active */}
+      {dominantTheme && dominantTheme.barOverlayClass && !reducedMotion && !telemetryFrozen && (
+        <div
+          aria-hidden="true"
+          className={`${dominantTheme.barOverlayClass} pointer-events-none absolute inset-0 opacity-45`}
+        />
+      )}
       {/* Left accent pip */}
       <div
         className="shrink-0 rounded-full"

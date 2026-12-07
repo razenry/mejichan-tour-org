@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { OverlayData } from "@/lib/useOverlayRealtime";
 import {
   BROADCAST_TOKENS,
@@ -47,19 +47,20 @@ export function StandingsOverlay({
   const [standings, setStandings] = useState<StandingsPayload | null>(null);
   const is720p = data.canvasPreset === "720p";
 
-  const fetchStandings = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/standings/${tournamentId}`, { cache: "no-store" });
-      const json = await res.json();
-      if (json.success) setStandings(json.data);
-    } catch {
-      // ignore transient error
-    }
-  }, [tournamentId]);
-
   useEffect(() => {
-    void fetchStandings();
-  }, [fetchStandings, data.updatedAt]);
+    let active = true;
+    fetch(`/api/standings/${tournamentId}`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((json) => {
+        if (active && json?.success) setStandings(json.data);
+      })
+      .catch(() => {
+        // ignore transient error
+      });
+    return () => {
+      active = false;
+    };
+  }, [tournamentId, data.updatedAt]);
 
   if (!standings) return null;
 
@@ -93,9 +94,13 @@ export function StandingsOverlay({
                 No official results confirmed yet.
               </BroadcastCard>
             ) : (
-              standings.teamStandings.slice(0, 8).map((row) => (
-                <BroadcastCard
+              standings.teamStandings.slice(0, 8).map((row, idx) => (
+                <div
                   key={row.entityId}
+                  className="uma-stagger-in"
+                  style={{ "--uma-delay": `${idx * 65}ms` } as React.CSSProperties}
+                >
+                <BroadcastCard
                   className="px-6 py-4 flex items-center justify-between"
                 >
                   <div className="flex items-center gap-4 min-w-0">
@@ -134,6 +139,7 @@ export function StandingsOverlay({
                     </div>
                   </div>
                 </BroadcastCard>
+                </div>
               ))
             )}
           </div>
@@ -151,9 +157,13 @@ export function StandingsOverlay({
                 Waiting for confirmed player placements...
               </BroadcastCard>
             ) : (
-              standings.playerStandings.slice(0, 10).map((row) => (
-                <BroadcastCard
+              standings.playerStandings.slice(0, 10).map((row, idx) => (
+                <div
                   key={row.entityId}
+                  className="uma-stagger-in"
+                  style={{ "--uma-delay": `${idx * 55}ms` } as React.CSSProperties}
+                >
+                <BroadcastCard
                   className="px-5 py-3 flex items-center justify-between"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -174,6 +184,7 @@ export function StandingsOverlay({
                     {row.totalPoints}
                   </div>
                 </BroadcastCard>
+                </div>
               ))
             )}
           </div>

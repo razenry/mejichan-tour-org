@@ -197,7 +197,7 @@ describe("Live Race Position Accuracy, Identity Stability & Status Effects QA", 
     );
     expect(expiredStatuses).toHaveLength(0);
 
-    // 3. Debuff (Rushed) + Slowdown (Blocked) + Low Stamina + Recovery
+    // 3. Rushed (Abnormal) + Debuff Skill + Slowdown (Blocked) + Low Stamina + Recovery
     const multiStatuses = deriveRunnerStatuses(
       {
         frame: {
@@ -213,10 +213,19 @@ describe("Live Race Position Accuracy, Identity Stability & Status Effects QA", 
         },
         prevFrame: { gate: 3, distance: 1495, hp: 50, maxHp: 1000 },
         finished: false,
+        activeSkills: [
+          {
+            skillId: 201011,
+            skillName: "All-Seeing Eyes",
+            effectCategory: "debuff",
+            activatedAtMs: 5500,
+          },
+        ],
       },
       6000,
     );
     const kinds = multiStatuses.map((s) => s.kind);
+    expect(kinds).toContain("rushed");
     expect(kinds).toContain("debuff");
     expect(kinds).toContain("slowdown");
     expect(kinds).toContain("stamina_problem");
@@ -280,5 +289,86 @@ describe("Live Race Position Accuracy, Identity Stability & Status Effects QA", 
     expect(bytes.byteLength).toBeGreaterThan(1500);
     const header = Buffer.from(bytes.slice(0, 5)).toString("ascii");
     expect(header).toBe("%PDF-");
+  });
+
+  it("clears previous completed match runners & finish order when entering a new room for the next match", () => {
+    let st = initialState();
+
+    // Room 1 -> Race 1 -> Completed
+    st = feed(
+      st,
+      {
+        schemaVersion: TELEMETRY_SCHEMA_VERSION,
+        source: { kind: "hachimi-plugin", version: "0.34.2", simulated: false },
+        sessionId: "sess-next-match",
+        seq: 1,
+        sentAtMs: 1000,
+        type: "room_detected",
+        room: { roomId: "ROOM-101", isLocalSpectator: true, participants: [] },
+      },
+      1000,
+    );
+    st = applyEvent(st, {
+      type: "operator_confirm_room",
+      atMs: 1100,
+      matchId: "match-1",
+      actor: "op",
+    });
+    st = feed(
+      st,
+      {
+        schemaVersion: TELEMETRY_SCHEMA_VERSION,
+        source: { kind: "hachimi-plugin", version: "0.34.2", simulated: false },
+        sessionId: "sess-next-match",
+        seq: 2,
+        sentAtMs: 1200,
+        type: "race_detected",
+        raceKey: "race-m1",
+        runners: [
+          { gate: 1, charaName: "Special Week" },
+          { gate: 2, charaName: "Silence Suzuka" },
+          { gate: 3, charaName: "Tokai Teio" },
+        ],
+      },
+      1200,
+    );
+    st = applyEvent(st, { type: "operator_confirm_mapping", atMs: 1250 });
+    st = feed(
+      st,
+      {
+        schemaVersion: TELEMETRY_SCHEMA_VERSION,
+        source: { kind: "hachimi-plugin", version: "0.34.2", simulated: false },
+        sessionId: "sess-next-match",
+        seq: 3,
+        sentAtMs: 3000,
+        type: "race_ended",
+        raceKey: "race-m1",
+        finishOrder: [2, 1, 3],
+      },
+      3000,
+    );
+    expect(st.status).toBe("COMPLETED");
+    expect(Object.keys(st.runners)).toHaveLength(3);
+    expect(st.reportedFinishOrder).toEqual([2, 1, 3]);
+
+    // Now players enter Room 2 for Match 2 — Match 1 runners & results MUST be wiped cleanly!
+    st = feed(
+      st,
+      {
+        schemaVersion: TELEMETRY_SCHEMA_VERSION,
+        source: { kind: "hachimi-plugin", version: "0.34.2", simulated: false },
+        sessionId: "sess-next-match",
+        seq: 4,
+        sentAtMs: 5000,
+        type: "room_detected",
+        room: { roomId: "ROOM-202", isLocalSpectator: true, participants: [] },
+      },
+      5000,
+    );
+    expect(st.status).toBe("GAME_CONNECTED");
+    expect(st.raceKey).toBeNull();
+    expect(Object.keys(st.runners)).toHaveLength(0);
+    expect(st.reportedFinishOrder).toBeNull();
+    expect(st.room?.roomId).toBe("ROOM-202");
   });
 });

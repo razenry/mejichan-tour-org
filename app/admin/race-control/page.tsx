@@ -104,6 +104,8 @@ interface TournamentDTO {
 interface RaceSnapshotDTO {
   tournamentId: string;
   matchId: string | null;
+  runtimeMatchId?: string | null;
+  belongsToRequestedMatch?: boolean;
   presentationMode: PresentationMode;
   preRaceBigThree: PreRaceBigThreeState | null;
   idleAnnouncement: string | null;
@@ -458,28 +460,50 @@ export default function RaceControlPage() {
     }
   }, [snapshot?.preRaceBigThree]);
 
+  // Reset manual archive recorder & drafts whenever tournament, active match, or raceKey changes
+  // so previous match results NEVER stick into the next match!
+  useEffect(() => {
+    queueMicrotask(() => {
+      setEditingArchiveId(null);
+      setArchiveEntries([]);
+      setArchiveRaceNumber(activeMatch?.matchNumber || 1);
+      setArchiveRaceTitle("");
+      setArchiveTrackName("");
+      setArchiveDistance("");
+      setArchiveNotes("");
+      const d = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      setArchiveDate(
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      );
+    });
+  }, [activeTournament?.id, activeMatch?.id, snapshot?.state.raceKey]);
+
   // Seed gate mapping draft
   useEffect(() => {
     if (!snapshot || !activeMatch) return;
     const nextDraft: Record<number, string> = {};
     const existingByGate = new Map(snapshot.mappings.map((m) => [m.gate, m.participantId]));
     const participants = activeMatch.participants ?? [];
+    const runnersMatchCurrent = snapshot.belongsToRequestedMatch !== false;
 
-    for (const runner of Object.values(snapshot.state.runners)) {
-      const g = runner.identity.gate;
-      if (existingByGate.has(g)) {
-        nextDraft[g] = existingByGate.get(g)!;
-      } else {
-        const byTrainer = runner.identity.trainerName
-          ? participants.find(
-              (p) =>
-                p.player.name.trim().toLowerCase() ===
-                runner.identity.trainerName!.trim().toLowerCase(),
-            )
-          : undefined;
-        const byGate = participants.find((p) => p.gateNumber === g);
-        if (byTrainer) nextDraft[g] = byTrainer.id;
-        else if (byGate) nextDraft[g] = byGate.id;
+    if (runnersMatchCurrent) {
+      for (const runner of Object.values(snapshot.state.runners)) {
+        const g = runner.identity.gate;
+        if (existingByGate.has(g)) {
+          nextDraft[g] = existingByGate.get(g)!;
+        } else {
+          const byTrainer = runner.identity.trainerName
+            ? participants.find(
+                (p) =>
+                  p.player.name.trim().toLowerCase() ===
+                  runner.identity.trainerName!.trim().toLowerCase(),
+              )
+            : undefined;
+          const byGate = participants.find((p) => p.gateNumber === g);
+          if (byTrainer) nextDraft[g] = byTrainer.id;
+          else if (byGate) nextDraft[g] = byGate.id;
+        }
       }
     }
     queueMicrotask(() => setGateDraft(nextDraft));
@@ -801,8 +825,11 @@ export default function RaceControlPage() {
   };
 
   const buildArchiveBaseline = useCallback((): RaceArchiveEntryDTO[] => {
-    const standMap = new Map((snapshot?.standings ?? []).map((s) => [s.gate, s.rank]));
-    const runnerEntries = Object.values(snapshot?.state.runners ?? {});
+    const runnersMatchCurrent = snapshot?.belongsToRequestedMatch !== false;
+    const standMap = new Map(
+      (runnersMatchCurrent ? snapshot?.standings ?? [] : []).map((s) => [s.gate, s.rank]),
+    );
+    const runnerEntries = runnersMatchCurrent ? Object.values(snapshot?.state.runners ?? {}) : [];
     if (runnerEntries.length > 0) {
       const sorted = [...runnerEntries].sort((a, b) => {
         const ra = a.finishOrder ?? standMap.get(a.identity.gate) ?? a.frame?.curOrder ?? 99;
@@ -919,6 +946,12 @@ export default function RaceControlPage() {
         if (res.status === 401) setAuthActor(null);
       } else {
         setEditingArchiveId(null);
+        setArchiveEntries([]);
+        setArchiveNotes("");
+        setArchiveRaceTitle("");
+        if (!isEdit) {
+          setArchiveRaceNumber((prev) => prev + 1);
+        }
         setFeedback({
           kind: "ok",
           msg: isEdit

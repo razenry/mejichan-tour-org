@@ -259,9 +259,7 @@ export async function GET(
           tournamentId,
           confirmedAt: { not: null },
           confirmationStatus: { not: "CANCELLED" },
-          ...(activeMatchId
-            ? { OR: [{ matchId: activeMatchId }, { matchId: null }] }
-            : {}),
+          ...(activeMatchId ? { matchId: activeMatchId } : {}),
         },
         orderBy: [{ confirmedAt: "desc" }, { updatedAt: "desc" }],
       });
@@ -289,7 +287,20 @@ export async function GET(
       }
     }
 
-    const liveRace = serializeLiveRacePayload(raceState);
+    const runtimeMeta = raceSessionStore.getRuntimeMeta(tournamentId);
+    const liveBelongsToActiveMatch =
+      !activeMatchId || !runtimeMeta.matchId || runtimeMeta.matchId === activeMatchId;
+    const rawLiveRace = serializeLiveRacePayload(raceState);
+    const liveRace = liveBelongsToActiveMatch
+      ? rawLiveRace
+      : {
+          ...rawLiveRace,
+          status: rawLiveRace.lastMessageAtMs ? ("GAME_CONNECTED" as const) : ("WAITING_FOR_GAME" as const),
+          raceKey: null,
+          courseDistance: null,
+          standings: [],
+          runners: [],
+        };
 
     const [gateMappings, latestArchive] = await Promise.all([
       activeMatchId

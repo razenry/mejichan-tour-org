@@ -8,7 +8,9 @@ import {
   computePositionBoardLayout,
 } from "@/lib/positionBoardLayout";
 import {
-  RunnerStatusIndicators,
+  PopOutStatusDock,
+  resolveDominantBarStatus,
+  STATUS_VISUAL_THEME,
   StatusLegendFooter,
 } from "@/components/overlay/RunnerStatusIndicators";
 import {
@@ -90,6 +92,10 @@ const PositionBoardRow = memo(function PositionBoardRow({
   const isOvertaking = entry.rankDelta > 0 && !entry.finished;
   const isDropping = entry.rankDelta < 0 && !entry.finished;
 
+  const dominantStatus = entry.finished ? null : resolveDominantBarStatus(entry.statuses);
+  const statusTheme = dominantStatus ? STATUS_VISUAL_THEME[dominantStatus.kind] : null;
+  const isBlazingAccel = dominantStatus?.kind === "acceleration";
+
   const rowFlashCls =
     reducedMotion || isFrozen
       ? ""
@@ -99,42 +105,75 @@ const PositionBoardRow = memo(function PositionBoardRow({
           ? "uma-lb-row-drop"
           : "";
 
+  const rowBg = entry.finished
+    ? "linear-gradient(90deg, rgba(16, 185, 129, 0.24) 0%, rgba(16, 185, 129, 0.1) 100%)"
+    : statusTheme
+      ? statusTheme.barBg
+      : isFirst
+        ? "linear-gradient(90deg, rgba(250, 204, 21, 0.18) 0%, rgba(250, 204, 21, 0.06) 100%)"
+        : isTop3
+          ? "rgba(255, 255, 255, 0.06)"
+          : "rgba(255, 255, 255, 0.028)";
+
+  const rowBorder = entry.finished
+    ? "1px solid rgba(52, 211, 153, 0.62)"
+    : statusTheme
+      ? `1px solid ${statusTheme.barBorder}`
+      : isFirst
+        ? "1px solid rgba(250, 204, 21, 0.48)"
+        : "1px solid rgba(255, 255, 255, 0.08)";
+
+  const rowShadow = entry.finished
+    ? "0 0 12px rgba(16, 185, 129, 0.24)"
+    : statusTheme && statusTheme.barShadow !== "none"
+      ? statusTheme.barShadow
+      : undefined;
+
+  const leftAccentColor = entry.finished
+    ? "#34D399"
+    : statusTheme
+      ? statusTheme.accent
+      : isFirst
+        ? "#FACC15"
+        : gateStyle.border;
+
   return (
     <div
       data-identity-code={entry.identityCode}
       data-rank={entry.rank ?? "pending"}
+      data-dominant-status={dominantStatus?.kind ?? (entry.finished ? "finished" : "normal")}
       data-x={x}
       data-y={y}
-      className={`uma-lb-row absolute top-0 left-0 px-2 rounded-xl flex items-center justify-between gap-1.5 overflow-hidden ${rowFlashCls}`}
+      className={`uma-lb-row absolute top-0 left-0 pl-2.5 pr-4 rounded-xl flex items-center justify-between gap-1.5 overflow-visible ${rowFlashCls}`}
       style={{
         width: `${colWidth}px`,
         height: `${rowHeight}px`,
         transform: `translate3d(${x}px, ${y}px, 0)`,
-        backgroundColor: entry.isAccelerating
-          ? "rgba(250, 204, 21, 0.16)"
-          : isOvertaking
-            ? "rgba(16, 185, 129, 0.12)"
-            : isFirst
-              ? "rgba(250, 204, 21, 0.13)"
-              : isTop3
-                ? "rgba(255, 255, 255, 0.055)"
-                : "rgba(255, 255, 255, 0.025)",
-        border: entry.isAccelerating
-          ? "1px solid rgba(250, 204, 21, 0.68)"
-          : isOvertaking
-            ? "1px solid rgba(52, 211, 153, 0.55)"
-            : isFirst
-              ? "1px solid rgba(250, 204, 21, 0.45)"
-              : "1px solid rgba(255, 255, 255, 0.07)",
-        boxShadow: entry.isAccelerating
-          ? "0 0 14px rgba(250, 204, 21, 0.25)"
-          : undefined,
+        zIndex: isBlazingAccel ? 24 : isOvertaking ? 20 : isFirst ? 15 : 10,
+        background: rowBg,
+        border: rowBorder,
+        boxShadow: rowShadow,
       }}
     >
-      {/* Acceleration speed streak background overlay (paused if reducedMotion or frozen) */}
-      {entry.isAccelerating && !reducedMotion && !isFrozen && (
-        <div className="uma-speed-streak pointer-events-none absolute inset-0 opacity-45" />
-      )}
+      {/* Inner clipped layer for elemental bar FX (blazing orange fire, purple debuff, red rushed, blue heal, gold skill) */}
+      <div className="pointer-events-none absolute inset-0 rounded-xl overflow-hidden">
+        {/* Left elemental energy rail */}
+        <span
+          className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r-full transition-colors duration-300"
+          style={{
+            backgroundColor: leftAccentColor,
+            boxShadow: statusTheme ? `0 0 8px ${leftAccentColor}` : undefined,
+          }}
+        />
+        {/* Animated elemental sweep overlay */}
+        {statusTheme && statusTheme.barOverlayClass && !reducedMotion && !isFrozen && (
+          <div className={`${statusTheme.barOverlayClass} absolute inset-0`} />
+        )}
+        {/* Extra rising ember glow layer specifically for Blazing Orange Acceleration */}
+        {isBlazingAccel && !reducedMotion && !isFrozen && (
+          <div className="uma-fx-fire-embers absolute inset-0" />
+        )}
+      </div>
 
       {/* Left: Ordinal Rank + Identity No. + Compact Player Name */}
       <div className="relative z-10 flex items-center gap-1.5 min-w-0 flex-1">
@@ -161,19 +200,15 @@ const PositionBoardRow = memo(function PositionBoardRow({
         </span>
 
         <span
-          className="inline-flex items-center justify-center rounded-md font-mono font-black shrink-0"
+          className="inline-flex items-center justify-center rounded-md font-mono font-black shrink-0 transition-all duration-300"
           style={{
             width: `${Math.max(22, idFontPx + 12)}px`,
             height: `${Math.max(20, rowHeight - 12)}px`,
             fontSize: `${idFontPx}px`,
             backgroundColor: gateStyle.bg,
             color: gateStyle.text,
-            border: `1.5px solid ${
-              entry.isAccelerating ? "#FACC15" : gateStyle.border
-            }`,
-            boxShadow: entry.isAccelerating
-              ? "0 0 10px rgba(250, 204, 21, 0.7)"
-              : undefined,
+            border: `1.5px solid ${statusTheme ? statusTheme.accent : gateStyle.border}`,
+            boxShadow: statusTheme ? `0 0 10px ${statusTheme.accent}99` : undefined,
           }}
         >
           {entry.identityCode}
@@ -181,7 +216,7 @@ const PositionBoardRow = memo(function PositionBoardRow({
 
         {entry.playerName && (
           <span
-            className="font-bold truncate text-white/85 min-w-0"
+            className="font-bold truncate text-white/90 min-w-0"
             style={{ fontSize: `${nameFontPx}px` }}
             title={entry.playerName}
           >
@@ -190,23 +225,49 @@ const PositionBoardRow = memo(function PositionBoardRow({
         )}
       </div>
 
-      {/* Right: Status / Finish Indicators */}
+      {/* Right inside bar: compact tag (FIN / status short code / rank delta) */}
       <div className="relative z-10 flex items-center gap-1 shrink-0">
         {entry.finished ? (
-          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 font-mono text-[9px] font-black">
+          <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-mono text-[8.5px] font-black tracking-wider">
             FIN
           </span>
-        ) : (
-          <RunnerStatusIndicators
-            statuses={entry.statuses}
-            compact={true}
-            maxVisible={maxStatusBadges}
-            showNormalDash={hasRealStandings}
-            reducedMotion={reducedMotion}
-            frozen={isFrozen}
-          />
+        ) : dominantStatus ? (
+          <span
+            className="px-1.5 py-0.5 rounded font-mono text-[8.5px] font-black uppercase tracking-wider leading-none"
+            style={{
+              backgroundColor: "rgba(9, 8, 13, 0.55)",
+              color: statusTheme?.text ?? "#FFFFFF",
+              border: `1px solid ${statusTheme?.border ?? "rgba(255,255,255,0.2)"}`,
+            }}
+          >
+            {dominantStatus.shortLabel}
+          </span>
+        ) : hasRealStandings ? (
+          <span
+            data-status-normal="true"
+            className="font-mono text-[9px] font-bold text-white/25 px-0.5 select-none"
+          >
+            —
+          </span>
+        ) : null}
+        {maxStatusBadges > 0 && !entry.finished && entry.rankDelta !== 0 && (
+          <span
+            className={`font-mono text-[8.5px] font-black leading-none ${
+              entry.rankDelta > 0 ? "text-emerald-300" : "text-rose-300"
+            }`}
+          >
+            {entry.rankDelta > 0 ? `+${entry.rankDelta}` : entry.rankDelta}
+          </span>
         )}
       </div>
+
+      {/* Attached Pop-Out Status Logo protruding outside the right edge of the bar */}
+      <PopOutStatusDock
+        statuses={entry.statuses}
+        finished={entry.finished}
+        reducedMotion={reducedMotion}
+        frozen={isFrozen}
+      />
     </div>
   );
 });
@@ -382,7 +443,7 @@ export function RealTimePositionBoard({
       data-stale={isStale ? "true" : "false"}
       data-reduced-motion={reducedMotion ? "true" : "false"}
       data-telemetry-frozen={isFrozen ? "true" : "false"}
-      className="rounded-2xl backdrop-blur-md overflow-hidden select-none"
+      className="rounded-2xl backdrop-blur-md overflow-visible select-none"
       style={{
         width: `${layout.boardWidth}px`,
         backgroundColor: "rgba(9, 8, 13, 0.92)",
@@ -395,7 +456,7 @@ export function RealTimePositionBoard({
       }}
     >
       {/* Header */}
-      <div className="px-3 py-2 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#12101A]">
+      <div className="px-3 py-2 rounded-t-2xl flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#12101A]">
         <div className="flex items-center gap-1.5 min-w-0">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
@@ -448,9 +509,9 @@ export function RealTimePositionBoard({
       )}
 
       {/* Smooth 2D GPU-transform position rows (1 column for 1-9, 2 balanced columns for 10-18) */}
-      <div className="p-2">
+      <div className="pl-2.5 pr-4 py-2 overflow-visible">
         <div
-          className="relative"
+          className="relative overflow-visible"
           style={{
             width: `${layout.innerWidth}px`,
             height: `${layout.listHeight}px`,

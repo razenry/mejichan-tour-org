@@ -2,6 +2,7 @@ import type { RunnerFrame } from "@/lib/telemetry/schema";
 
 export type RunnerStatusKind =
   | "acceleration"
+  | "rushed"
   | "debuff"
   | "slowdown"
   | "skill_activation"
@@ -51,6 +52,7 @@ export const RECOVERY_HP_DELTA = 25;
 export const STATUS_PRIORITY_ORDER: readonly RunnerStatusKind[] = [
   "skill_activation",
   "acceleration",
+  "rushed",
   "debuff",
   "stamina_problem",
   "recovery",
@@ -82,50 +84,62 @@ export interface StatusLegendItem {
 
 export const STATUS_LEGEND_ITEMS: readonly StatusLegendItem[] = [
   {
-    kind: "skill_activation",
-    symbol: "✨",
-    label: "Skill Aktif",
-    description: "Uma sedang mengaktifkan skill.",
+    kind: "acceleration",
+    symbol: "ACCEL",
+    label: "Akselerasi",
+    description: "Uma sedang melakukan akselerasi / Last Spurt (efek membara oranye).",
   },
   {
-    kind: "acceleration",
-    symbol: "⚡",
-    label: "Akselerasi",
-    description: "Uma sedang meningkatkan kecepatan.",
+    kind: "rushed",
+    symbol: "RUSH",
+    label: "Rushed / Abnormal",
+    description: "Uma mengalami Rushed (Kakari) atau Late Start (bar merah).",
   },
   {
     kind: "debuff",
-    symbol: "⚠️",
+    symbol: "DEB",
     label: "Debuff",
-    description: "Uma terkena efek negatif.",
-  },
-  {
-    kind: "stamina_problem",
-    symbol: "🔻",
-    label: "Stamina",
-    description: "Uma mengalami masalah stamina.",
+    description: "Uma terkena skill debuff negatif (bar ungu).",
   },
   {
     kind: "recovery",
-    symbol: "💚",
+    symbol: "HEAL",
     label: "Pemulihan",
-    description: "Uma sedang mengalami pemulihan.",
+    description: "Uma memulihkan stamina / Heal (bar biru).",
+  },
+  {
+    kind: "skill_activation",
+    symbol: "SKL",
+    label: "Skill Aktif",
+    description: "Uma sedang mengaktifkan skill (bar emas).",
+  },
+  {
+    kind: "stamina_problem",
+    symbol: "STA",
+    label: "Stamina Kritis",
+    description: "Stamina Uma berada pada level kritis (bar merah).",
+  },
+  {
+    kind: "duel",
+    symbol: "DUEL",
+    label: "Adu Posisi",
+    description: "Uma sedang berduel ketat memperebutkan posisi.",
   },
   {
     kind: "slowdown",
-    symbol: "↓",
+    symbol: "SLOW",
     label: "Melambat",
-    description: "Kecepatan Uma menurun.",
+    description: "Kecepatan Uma menurun atau terhalang.",
   },
   {
     kind: "overtake",
-    symbol: "↑",
+    symbol: "UP",
     label: "Mendahului",
     description: "Uma berhasil mendahului peserta lain.",
   },
   {
     kind: "position_drop",
-    symbol: "↓",
+    symbol: "DN",
     label: "Turun Posisi",
     description: "Posisi Uma mengalami penurunan.",
   },
@@ -193,18 +207,29 @@ export function deriveRunnerStatuses(
     });
   }
 
-  // Debuff / Rushed (Kakari) / Bad Start / Debuff skill
+  // Rushed (Kakari) / Late Start — Abnormal Uma condition (RED)
   const isRushed = typeof frame.temptationMode === "number" && frame.temptationMode !== 0;
   const isBadStart = Boolean(frame.isBadStart && (frame.phase === "start" || (frame.distance ?? 0) < 120));
+  if (isRushed || isBadStart) {
+    statuses.push({
+      kind: "rushed",
+      label: isRushed ? "Rushed" : "Late Start",
+      shortLabel: isRushed ? "RUSH" : "LATE",
+      severity: "danger",
+      source: isRushed ? "temptation_mode" : "bad_start",
+    });
+  }
+
+  // Debuff skill effect (PURPLE)
   const debuffSkill = recentSkills.find((sk) => sk.effectCategory === "debuff");
-  if (isRushed || isBadStart || debuffSkill) {
+  if (debuffSkill) {
     statuses.push({
       kind: "debuff",
-      label: isRushed ? "Rushed" : isBadStart ? "Late Start" : "Debuffed",
-      shortLabel: isRushed ? "RUSH" : "DEB",
+      label: "Debuffed",
+      shortLabel: "DEB",
       severity: "danger",
-      source: isRushed ? "temptation_mode" : isBadStart ? "bad_start" : `skill:${debuffSkill!.skillId}`,
-      detail: debuffSkill?.skillName,
+      source: `skill:${debuffSkill.skillId}`,
+      detail: debuffSkill.skillName,
     });
   }
 

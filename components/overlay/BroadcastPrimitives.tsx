@@ -61,7 +61,7 @@ export function BroadcastHeader({
 }) {
   return (
     <header
-      className={`shrink-0 flex items-center justify-between gap-6 ${
+      className={`uma-header-sweep relative shrink-0 flex items-center justify-between gap-6 overflow-hidden ${
         is720p ? "px-6 py-3" : "px-10 py-4"
       }`}
       style={{
@@ -69,6 +69,15 @@ export function BroadcastHeader({
         borderBottom: `1px solid ${BROADCAST_TOKENS.border}`,
       }}
     >
+      {/* Subtle gold broadcast hairline accent */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 right-0 h-[1.5px] opacity-60"
+        style={{
+          background:
+            "linear-gradient(90deg, transparent 0%, rgba(250, 204, 21, 0.55) 25%, rgba(250, 204, 21, 0.15) 75%, transparent 100%)",
+        }}
+      />
       <div className="min-w-0">
         {eyebrow && (
           <div
@@ -157,7 +166,7 @@ export function BroadcastCard({
 }) {
   return (
     <div
-      className={`rounded-2xl overflow-hidden ${className}`}
+      className={`uma-broadcast-card-in uma-card-sheen rounded-2xl overflow-hidden ${className}`}
       style={{
         backgroundColor: BROADCAST_TOKENS.surface,
         border: `1px solid ${BROADCAST_TOKENS.border}`,

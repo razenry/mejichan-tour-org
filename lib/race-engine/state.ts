@@ -415,7 +415,25 @@ function handleTelemetry(
       const prevRoom = next.room;
       const changed = prevRoom !== null && prevRoom.roomId !== message.room.roomId;
       const room = toDetectedRoom(message.room, receivedAtMs, prevRoom);
-      next = { ...next, room };
+      // Guardrail: when entering a NEW room after a completed/invalid race, clear stale runners & finish order
+      // so previous match results NEVER leak into the next match.
+      const shouldClearStaleRace =
+        changed && !ACTIVE.includes(next.status);
+      next = {
+        ...next,
+        room,
+        ...(shouldClearStaleRace
+          ? {
+              raceKey: null,
+              courseDistance: null,
+              runners: {},
+              mappingConfirmed: false,
+              finishCounter: 0,
+              reportedFinishOrder: null,
+              status: "GAME_CONNECTED",
+            }
+          : {}),
+      };
       next = log(next, {
         kind: changed ? "room_changed" : "room_detected",
         atMs: receivedAtMs,
@@ -437,7 +455,23 @@ function handleTelemetry(
       }
       const prevRoom = next.room;
       const room = toDetectedRoom(message.room, receivedAtMs, prevRoom);
-      next = { ...next, room };
+      const roomIdChanged = prevRoom !== null && prevRoom.roomId !== room.roomId;
+      const shouldClearStaleRace = roomIdChanged && !ACTIVE.includes(next.status);
+      next = {
+        ...next,
+        room,
+        ...(shouldClearStaleRace
+          ? {
+              raceKey: null,
+              courseDistance: null,
+              runners: {},
+              mappingConfirmed: false,
+              finishCounter: 0,
+              reportedFinishOrder: null,
+              status: "GAME_CONNECTED",
+            }
+          : {}),
+      };
 
       if (!prevRoom || prevRoom.roomId !== room.roomId) {
         next = log(next, {
@@ -740,15 +774,37 @@ export function applyEvent(state: RaceSessionState, event: EngineEvent): RaceSes
 
     case "operator_confirm_room": {
       if (!state.room) return state;
+      const switchingMatch =
+        state.room.associatedMatchId !== null && state.room.associatedMatchId !== event.matchId;
+      const clearFinishedRace =
+        (state.status === "COMPLETED" || state.status === "INVALID" || switchingMatch) &&
+        !ACTIVE.includes(state.status);
       const room: DetectedRoomState = {
         ...state.room,
         confirmationStatus: "CONFIRMED",
         associatedMatchId: event.matchId,
         confirmedBy: event.actor,
         confirmedAtMs: event.atMs,
+        ...(clearFinishedRace
+          ? { rosterLocked: false, lockedRoster: null, rosterLockedAtMs: null }
+          : {}),
       };
       return log(
-        { ...state, room },
+        {
+          ...state,
+          room,
+          ...(clearFinishedRace
+            ? {
+                raceKey: null,
+                courseDistance: null,
+                runners: {},
+                mappingConfirmed: false,
+                finishCounter: 0,
+                reportedFinishOrder: null,
+                status: "GAME_CONNECTED",
+              }
+            : {}),
+        },
         {
           kind: "room_confirmed",
           atMs: event.atMs,
@@ -774,15 +830,33 @@ export function applyEvent(state: RaceSessionState, event: EngineEvent): RaceSes
 
     case "operator_reassign_room": {
       if (!state.room) return state;
+      const clearFinishedRace = !ACTIVE.includes(state.status);
       const room: DetectedRoomState = {
         ...state.room,
         confirmationStatus: "CONFIRMED",
         associatedMatchId: event.matchId,
         confirmedBy: event.actor,
         confirmedAtMs: event.atMs,
+        ...(clearFinishedRace
+          ? { rosterLocked: false, lockedRoster: null, rosterLockedAtMs: null }
+          : {}),
       };
       return log(
-        { ...state, room },
+        {
+          ...state,
+          room,
+          ...(clearFinishedRace
+            ? {
+                raceKey: null,
+                courseDistance: null,
+                runners: {},
+                mappingConfirmed: false,
+                finishCounter: 0,
+                reportedFinishOrder: null,
+                status: "GAME_CONNECTED",
+              }
+            : {}),
+        },
         {
           kind: "room_confirmed",
           atMs: event.atMs,

@@ -312,13 +312,31 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                   </span>
                 </div>
 
-                {/* Stacked Character Standee Cutouts + Sleek Dark Name Pills */}
+                {/* Diagonal Staircase Character Standees (Top-Right -> Center -> Bottom-Left) + Floating Motion */}
                 <div
                   className={`relative z-10 flex flex-col items-center justify-center ${
-                    memberCount <= 3 ? "gap-2.5" : "gap-1.5"
-                  } w-full h-full py-4 pl-12 pr-4`}
+                    memberCount <= 3 ? "gap-1.5" : "gap-1"
+                  } w-full h-full py-4 pl-12 pr-6`}
                 >
                   {team.participants.slice(0, 5).map((member, mIdx) => {
+                    const visibleCount = Math.min(team.participants.length, 5);
+                    // Diagonal staircase: top (mIdx=0) -> right, middle -> center, bottom -> left
+                    const normPos =
+                      visibleCount <= 1 ? 0 : (mIdx / (visibleCount - 1)) * 2 - 1;
+                    const maxSpreadX =
+                      visibleCount <= 2
+                        ? is720p
+                          ? 46
+                          : 78
+                        : visibleCount === 3
+                        ? is720p
+                          ? 54
+                          : 92
+                        : is720p
+                        ? 38
+                        : 64;
+                    const stairShiftX = Math.round(-normPos * maxSpreadX);
+
                     const artUrls = member.uma?.standeeCandidates?.length
                       ? member.uma.standeeCandidates
                       : [member.uma?.renderImg, member.uma?.avatarImg];
@@ -339,78 +357,98 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
                         className="uma-stagger-in relative flex flex-col items-center justify-end"
                         style={
                           {
-                            "--uma-delay": `${tIdx * 90 + mIdx * 70}ms`,
+                            "--uma-delay": `${tIdx * 100 + mIdx * 85}ms`,
+                            marginLeft: `${stairShiftX * 2}px`,
                           } as React.CSSProperties
                         }
                       >
+                        {/* Weightless staggered levitation wrapper */}
                         <div
-                          className="relative flex items-center justify-center"
-                          style={{
-                            width: `${avatarSize}px`,
-                            height: `${avatarSize}px`,
-                          }}
+                          className={`${
+                            anim.floatingEnabled ? "uma-lobby-float" : ""
+                          } relative flex flex-col items-center justify-end`}
+                          style={
+                            {
+                              "--uma-float-delay": `${((tIdx * 3 + mIdx) * 0.48).toFixed(2)}s`,
+                              "--uma-float-dur": `${(4.1 + ((tIdx + mIdx) % 3) * 0.55).toFixed(2)}s`,
+                            } as React.CSSProperties
+                          }
                         >
-                          <UmaArtwork
-                            urls={artUrls}
-                            alt={member.uma?.characterName || member.playerName}
-                            className="w-full h-full object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.62)]"
-                            fallback={
-                              <div
-                                className="w-20 h-20 rounded-full flex items-center justify-center"
+                          <div
+                            className="relative flex items-center justify-center"
+                            style={{
+                              width: `${avatarSize}px`,
+                              height: `${avatarSize}px`,
+                            }}
+                          >
+                            {/* Soft floating aura beneath character */}
+                            <div
+                              className="pointer-events-none absolute bottom-1 w-3/4 h-5 rounded-full blur-md opacity-45"
+                              style={{ backgroundColor: teamColor }}
+                            />
+                            <UmaArtwork
+                              urls={artUrls}
+                              alt={member.uma?.characterName || member.playerName}
+                              className="w-full h-full object-contain drop-shadow-[0_16px_26px_rgba(0,0,0,0.68)]"
+                              fallback={
+                                <div
+                                  className="w-20 h-20 rounded-full flex items-center justify-center"
+                                  style={{
+                                    backgroundColor: "rgba(255,255,255,0.1)",
+                                    border: "1px solid rgba(255,255,255,0.2)",
+                                  }}
+                                >
+                                  <Sparkles className="w-8 h-8 text-white/60" />
+                                </div>
+                              }
+                            />
+                          </div>
+
+                          {/* Sleek Dark Uma / Player Pill */}
+                          <div
+                            className="-mt-4 relative z-10 px-4 py-1 rounded-full flex items-center gap-2 shadow-xl"
+                            style={{
+                              backgroundColor: "rgba(12, 11, 18, 0.94)",
+                              border: `1px solid ${hexToRgba(teamColor, 0.55)}`,
+                              boxShadow: `0 8px 20px rgba(0,0,0,0.55), 0 0 12px ${hexToRgba(teamColor, 0.22)}`,
+                              maxWidth: "280px",
+                            }}
+                          >
+                            {data.showGateNumbers && member.gateNumber && (
+                              <span className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded bg-white/15 text-amber-300">
+                                #{member.gateNumber}
+                              </span>
+                            )}
+                            <span
+                              className={`${
+                                is720p ? "text-xs" : "text-sm"
+                              } font-extrabold text-white truncate`}
+                            >
+                              {pillPrimary}
+                            </span>
+                            {data.showRunningStyle && styleBadge && (
+                              <span
+                                className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded shrink-0"
                                 style={{
-                                  backgroundColor: "rgba(255,255,255,0.1)",
-                                  border: "1px solid rgba(255,255,255,0.2)",
+                                  backgroundColor: styleBadge.bg,
+                                  color: styleBadge.text,
                                 }}
                               >
-                                <Sparkles className="w-8 h-8 text-white/60" />
-                              </div>
-                            }
-                          />
-                        </div>
-
-                        {/* Sleek Dark Uma / Player Pill */}
-                        <div
-                          className="-mt-4 relative z-10 px-4 py-1 rounded-full flex items-center gap-2 shadow-xl"
-                          style={{
-                            backgroundColor: "rgba(12, 11, 18, 0.92)",
-                            border: "1px solid rgba(255,255,255,0.16)",
-                            maxWidth: "280px",
-                          }}
-                        >
-                          {data.showGateNumbers && member.gateNumber && (
-                            <span className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded bg-white/15 text-amber-300">
-                              #{member.gateNumber}
-                            </span>
-                          )}
-                          <span
-                            className={`${
-                              is720p ? "text-xs" : "text-sm"
-                            } font-extrabold text-white truncate`}
-                          >
-                            {pillPrimary}
-                          </span>
-                          {data.showRunningStyle && styleBadge && (
-                            <span
-                              className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded shrink-0"
-                              style={{
-                                backgroundColor: styleBadge.bg,
-                                color: styleBadge.text,
-                              }}
-                            >
-                              {styleBadge.label}
-                            </span>
-                          )}
-                          {member.uma?.rankScore != null && (
-                            <span className="text-[10px] font-mono font-black text-amber-300 shrink-0">
-                              ★ {member.uma.rankScore.toLocaleString()}
+                                {styleBadge.label}
+                              </span>
+                            )}
+                            {member.uma?.rankScore != null && (
+                              <span className="text-[10px] font-mono font-black text-amber-300 shrink-0">
+                                {member.uma.rankScore.toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                          {pillSecondary && (
+                            <span className="mt-0.5 text-[11px] font-bold text-white/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] truncate max-w-[240px]">
+                              {pillSecondary}
                             </span>
                           )}
                         </div>
-                        {pillSecondary && (
-                          <span className="mt-0.5 text-[11px] font-bold text-white/75 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] truncate max-w-[240px]">
-                            {pillSecondary}
-                          </span>
-                        )}
                       </div>
                     );
                   })}
@@ -451,106 +489,167 @@ export function LobbyOverlay({ data }: LobbyOverlayProps) {
             })}
         </div>
       ) : showRoster && participants.length > 0 ? (
-        /* INDIVIDUAL OR LARGE-FIELD ESPORTS GRID (same cohesive dark broadcast language) */
+        /* DIAGONAL STAIRCASE LOBBY (Top-Right -> Center -> Bottom-Left) WITH LEVITATING CARDS */
         <div
-          className={`flex-1 min-h-0 flex items-center justify-center ${
-            is720p ? "p-5" : "p-8"
+          className={`relative flex-1 min-h-0 flex items-center justify-center overflow-hidden ${
+            is720p ? "px-6 py-8" : "px-12 py-14"
           }`}
         >
+          {/* Ambient diagonal energy guide lines behind the staircase */}
           <div
-            className="grid gap-4 w-full max-w-[1720px]"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-25"
             style={{
-              gridTemplateColumns: `repeat(${chooseBalancedColumns(participants.length)}, minmax(0, 1fr))`,
+              background:
+                "linear-gradient(155deg, transparent 22%, rgba(250, 204, 21, 0.14) 50%, transparent 78%)",
             }}
-          >
-            {participants.map((p, idx) => {
-              const artUrls = p.uma?.standeeCandidates?.length
-                ? p.uma.standeeCandidates
-                : [p.uma?.renderImg, p.uma?.avatarImg];
-              const styleBadge = p.runningStyle;
-              return (
-                <div
-                  key={p.id}
-                  className="uma-stagger-in relative rounded-2xl overflow-hidden flex flex-col items-center p-4"
-                  style={
-                    {
-                      background: `linear-gradient(180deg, ${hexToRgba(
-                        p.teamColor || theme.primaryDeep,
-                        0.3
-                      )} 0%, rgba(16, 14, 24, 0.96) 100%)`,
-                      border: "1px solid rgba(255,255,255,0.1)",
-                      "--uma-delay": `${idx * 40}ms`,
-                    } as React.CSSProperties
-                  }
-                >
-                  <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider mb-1">
-                    <span className="px-2 py-0.5 rounded bg-black/45 text-amber-300 font-mono">
-                      {p.gateNumber ? `G${p.gateNumber}` : `#${idx + 1}`}
-                    </span>
-                    <span
-                      className="px-2 py-0.5 rounded-full text-white truncate max-w-[140px]"
-                      style={{ backgroundColor: hexToRgba(p.teamColor || theme.primaryDeep, 0.35) }}
-                    >
-                      {p.teamName}
-                    </span>
-                  </div>
+          />
+          {(() => {
+            const cols = chooseBalancedColumns(participants.length);
+            const totalRows = Math.ceil(participants.length / cols);
+            const stepAmpY =
+              participants.length <= 4
+                ? is720p
+                  ? 54
+                  : 88
+                : participants.length <= 9
+                ? is720p
+                  ? 34
+                  : 54
+                : is720p
+                ? 20
+                : 32;
+            const rowShiftStepX =
+              totalRows <= 1 ? 0 : participants.length <= 9 ? (is720p ? 20 : 34) : is720p ? 10 : 18;
 
-                  <div
-                    className={`relative flex items-center justify-center ${
-                      participants.length <= 6
-                        ? "w-36 h-36"
-                        : participants.length <= 12
-                        ? "w-28 h-28"
-                        : "w-24 h-24"
-                    }`}
-                  >
-                    <UmaArtwork
-                      urls={artUrls}
-                      alt={p.uma?.characterName || p.playerName}
-                      className="w-full h-full object-contain drop-shadow-lg"
-                      fallback={
-                        <div className="w-16 h-16 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center">
-                          <Sparkles className="w-7 h-7 text-white/45" />
-                        </div>
-                      }
-                    />
-                  </div>
-                  <div
-                    className="-mt-2 px-3.5 py-1 rounded-full text-xs font-extrabold text-white truncate max-w-full"
-                    style={{
-                      backgroundColor: "rgba(10, 9, 15, 0.92)",
-                      border: "1px solid rgba(255,255,255,0.14)",
-                    }}
-                  >
-                    {p.playerName}
-                  </div>
-                  {p.uma?.characterName && (
-                    <span className="mt-1.5 text-sm font-black font-display text-white truncate max-w-full">
-                      {p.uma.characterName}
-                    </span>
-                  )}
-                  <div className="mt-1 flex items-center gap-1.5 flex-wrap justify-center">
-                    {data.showRunningStyle && styleBadge && (
-                      <span
-                        className="px-2 py-0.5 rounded text-[9px] font-black uppercase"
-                        style={{
-                          backgroundColor: styleBadge.bg,
-                          color: styleBadge.text,
-                        }}
+            return (
+              <div
+                className="relative z-10 grid gap-4 w-full max-w-[1640px]"
+                style={{
+                  gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                }}
+              >
+                {participants.map((p, idx) => {
+                  const colIdx = idx % cols;
+                  const rowIdx = Math.floor(idx / cols);
+                  // Diagonal slope: right column highest (-stepAmpY), center middle (0), left column lowest (+stepAmpY)
+                  const colNorm = cols <= 1 ? 0 : (colIdx / (cols - 1)) * 2 - 1;
+                  const stairY = Math.round(-colNorm * stepAmpY);
+                  const rowNorm = totalRows <= 1 ? 0 : (rowIdx / (totalRows - 1)) * 2 - 1;
+                  const stairX = Math.round(-rowNorm * rowShiftStepX);
+
+                  const artUrls = p.uma?.standeeCandidates?.length
+                    ? p.uma.standeeCandidates
+                    : [p.uma?.renderImg, p.uma?.avatarImg];
+                  const styleBadge = p.runningStyle;
+                  const cardColor = p.teamColor || theme.primaryDeep;
+
+                  return (
+                    <div
+                      key={p.id}
+                      data-lobby-stair-idx={idx}
+                      className="relative"
+                      style={{
+                        transform: `translate3d(${stairX}px, ${stairY}px, 0)`,
+                      }}
+                    >
+                      <div
+                        className="uma-stagger-in"
+                        style={
+                          {
+                            "--uma-delay": `${idx * 55}ms`,
+                          } as React.CSSProperties
+                        }
                       >
-                        {styleBadge.label}
-                      </span>
-                    )}
-                    {p.uma?.rankScore != null && (
-                      <span className="text-[10px] font-mono font-bold text-amber-300/90">
-                        ★ {p.uma.rankScore.toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                      <div
+                        className={`${
+                          anim.floatingEnabled ? "uma-lobby-float" : ""
+                        } uma-card-sheen relative rounded-2xl overflow-hidden flex flex-col items-center p-4 shadow-2xl`}
+                        style={
+                          {
+                            background: `linear-gradient(165deg, ${hexToRgba(
+                              cardColor,
+                              0.34,
+                            )} 0%, rgba(16, 14, 24, 0.96) 100%)`,
+                            border: `1px solid ${hexToRgba(cardColor, 0.45)}`,
+                            boxShadow: `0 16px 32px rgba(0,0,0,0.52), 0 0 18px ${hexToRgba(cardColor, 0.16)}`,
+                            "--uma-float-delay": `${(idx * 0.38).toFixed(2)}s`,
+                            "--uma-float-dur": `${(4.2 + (idx % 4) * 0.45).toFixed(2)}s`,
+                          } as React.CSSProperties
+                        }
+                      >
+                        <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider mb-1">
+                          <span className="px-2 py-0.5 rounded bg-black/50 text-amber-300 font-mono">
+                            {p.gateNumber ? `G${p.gateNumber}` : `#${idx + 1}`}
+                          </span>
+                          <span
+                            className="px-2 py-0.5 rounded-full text-white truncate max-w-[140px]"
+                            style={{ backgroundColor: hexToRgba(cardColor, 0.38) }}
+                          >
+                            {p.teamName}
+                          </span>
+                        </div>
+
+                        <div
+                          className={`relative flex items-center justify-center ${
+                            participants.length <= 6
+                              ? "w-36 h-36"
+                              : participants.length <= 12
+                              ? "w-28 h-28"
+                              : "w-24 h-24"
+                          }`}
+                        >
+                          <UmaArtwork
+                            urls={artUrls}
+                            alt={p.uma?.characterName || p.playerName}
+                            className="w-full h-full object-contain drop-shadow-[0_12px_20px_rgba(0,0,0,0.65)]"
+                            fallback={
+                              <div className="w-16 h-16 rounded-full bg-white/[0.06] border border-white/15 flex items-center justify-center">
+                                <Sparkles className="w-7 h-7 text-white/45" />
+                              </div>
+                            }
+                          />
+                        </div>
+                        <div
+                          className="-mt-2 px-3.5 py-1 rounded-full text-xs font-extrabold text-white truncate max-w-full"
+                          style={{
+                            backgroundColor: "rgba(10, 9, 15, 0.94)",
+                            border: `1px solid ${hexToRgba(cardColor, 0.45)}`,
+                          }}
+                        >
+                          {p.playerName}
+                        </div>
+                        {p.uma?.characterName && (
+                          <span className="mt-1.5 text-sm font-black font-display text-white truncate max-w-full">
+                            {p.uma.characterName}
+                          </span>
+                        )}
+                        <div className="mt-1 flex items-center gap-1.5 flex-wrap justify-center">
+                          {data.showRunningStyle && styleBadge && (
+                            <span
+                              className="px-2 py-0.5 rounded text-[9px] font-black uppercase"
+                              style={{
+                                backgroundColor: styleBadge.bg,
+                                color: styleBadge.text,
+                              }}
+                            >
+                              {styleBadge.label}
+                            </span>
+                          )}
+                          {p.uma?.rankScore != null && (
+                            <span className="text-[10px] font-mono font-bold text-amber-300/90">
+                              {p.uma.rankScore.toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       ) : (
         <div className="flex-1 flex items-center justify-center text-white/60 text-sm font-bold">

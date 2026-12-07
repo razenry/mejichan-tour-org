@@ -178,7 +178,32 @@ class RaceSessionStore {
 
   setMatchId(tournamentId: string, matchId: string | null) {
     const rt = this.getOrCreate(tournamentId);
+    const changed = rt.matchId !== matchId;
     rt.matchId = matchId;
+    // Prevent stale completed/invalid race telemetry from bleeding into a newly selected match.
+    if (
+      changed &&
+      (rt.state.status === "COMPLETED" ||
+        rt.state.status === "INVALID" ||
+        rt.state.status === "MAPPING_REQUIRED")
+    ) {
+      rt.state = {
+        ...rt.state,
+        raceKey: null,
+        courseDistance: null,
+        runners: {},
+        mappingConfirmed: false,
+        finishCounter: 0,
+        reportedFinishOrder: null,
+        status: rt.state.lastMessageAtMs ? "GAME_CONNECTED" : "WAITING_FOR_GAME",
+      };
+      rt.dbSessionId = null;
+      realtimeHub.broadcast(tournamentId, "race_state_updated", {
+        ...serializeLiveRacePayload(rt.state, Date.now()),
+        room: rt.state.room,
+        events: [],
+      });
+    }
   }
 
   /**
@@ -311,6 +336,11 @@ class RaceSessionStore {
     const meaningfulEvents = newEvents.filter(
       (e) => e.kind !== "duplicate_ignored" && e.kind !== "out_of_order_ignored",
     );
+
+    // Each distinct raceKey gets its own RaceSession record so Match 2 never overwrites Match 1.
+    if (prev.raceKey && next.raceKey && prev.raceKey !== next.raceKey) {
+      rt.dbSessionId = null;
+    }
 
     if (!rt.dbSessionId && next.sessionId) {
       const created = await prisma.raceSession.create({
@@ -457,6 +487,8 @@ export async function getRaceSnapshot(tournamentId: string, matchId: string | nu
   state: RaceSessionState;
   standings: ReturnType<typeof liveStandings>;
   provisional: ProvisionalResult | null;
+  runtimeMatchId: string | null;
+  belongsToRequestedMatch: boolean;
   mappings: Array<{
     gate: number;
     participantId: string;
@@ -467,7 +499,9 @@ export async function getRaceSnapshot(tournamentId: string, matchId: string | nu
   }>;
 }> {
   const state = raceSessionStore.getState(tournamentId);
-  const standings = liveStandings(state);
+  const runtimeMatchId = raceSessionStore.getRuntimeMeta(tournamentId).matchId;
+  const belongsToRequestedMatch = !matchId || !runtimeMatchId || runtimeMatchId === matchId;
+  const standings = belongsToRequestedMatch ? liveStandings(state) : [];
 
   const mappings = matchId
     ? await prisma.gameIdentityMapping.findMany({
@@ -496,14 +530,16 @@ export async function getRaceSnapshot(tournamentId: string, matchId: string | nu
       .map((p) => p.gateNumber)
       .filter((g): g is number => typeof g === "number");
   }
-  if (expectedGates.length === 0) {
+  if (expectedGates.length === 0 && belongsToRequestedMatch) {
     expectedGates = Object.keys(state.runners).map(Number);
   }
 
   const provisional =
-    expectedGates.length > 0 && (state.status === "FINISHING" || state.status === "COMPLETED")
+    belongsToRequestedMatch &&
+    expectedGates.length > 0 &&
+    (state.status === "FINISHING" || state.status === "COMPLETED")
       ? computeProvisionalPlacement(state, expectedGates)
       : null;
 
-  return { state, standings, provisional, mappings };
+  return { state, standings, provisional, runtimeMatchId, belongsToRequestedMatch, mappings };
 }

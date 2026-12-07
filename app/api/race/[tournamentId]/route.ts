@@ -82,13 +82,13 @@ export async function GET(
       participants: RoomParticipant[];
     } | null = null;
 
-    if (!snapshot.state.room) {
+    if (!snapshot.state.room || (matchId && snapshot.state.room.associatedMatchId && snapshot.state.room.associatedMatchId !== matchId)) {
       const dbRoom = await prisma.roomSession.findFirst({
         where: {
           tournamentId,
           confirmedAt: { not: null },
           confirmationStatus: { not: "CANCELLED" },
-          ...(matchId ? { OR: [{ matchId }, { matchId: null }] } : {}),
+          ...(matchId ? { matchId } : {}),
         },
         orderBy: [{ confirmedAt: "desc" }, { updatedAt: "desc" }],
       });
