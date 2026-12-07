@@ -568,6 +568,7 @@ export function useOverlayRealtime(tournamentId: string) {
   const abortRef = useRef<AbortController | null>(null);
   const lastLiveSeqRef = useRef<number>(-1);
   const lastRaceKeyRef = useRef<string | null>(null);
+  const lastLiveStatusRef = useRef<string | null>(null);
 
   const fetchOverlay = useCallback(async () => {
     if (!tournamentId || inflight.current || !mountedRef.current) return;
@@ -691,6 +692,7 @@ export function useOverlayRealtime(tournamentId: string) {
           ) {
             const p = event.payload as LiveRaceOverlayDTO;
             const sameRace = p.raceKey === lastRaceKeyRef.current;
+            const sameStatus = p.status === lastLiveStatusRef.current;
             const seq = typeof p.lastSeq === "number" ? p.lastSeq : -1;
             if (sameRace && seq >= 0 && seq < lastLiveSeqRef.current) {
               return; // Ignore out-of-order / delayed SSE packet
@@ -700,6 +702,9 @@ export function useOverlayRealtime(tournamentId: string) {
               lastLiveSeqRef.current = seq;
             } else if (seq >= lastLiveSeqRef.current) {
               lastLiveSeqRef.current = seq;
+            }
+            if (p.status) {
+              lastLiveStatusRef.current = p.status;
             }
 
             setData((prev) =>
@@ -727,7 +732,7 @@ export function useOverlayRealtime(tournamentId: string) {
                   }
                 : prev,
             );
-            if (event.type === "race_frame") {
+            if (event.type === "race_frame" || (sameRace && sameStatus)) {
               return;
             }
           }

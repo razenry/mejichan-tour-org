@@ -1,15 +1,15 @@
 {
   "manifestVersion": 1,
   "installerName": "Uma Musume Integration Installer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "releasedAt": "2026-12-07",
   "dashboardDefaultUrl": "http://127.0.0.1:3000/admin/race-control",
   "component": {
     "id": "hachimi-telemetry-dll",
     "name": "Hachimi-Edge Telemetry Integration (winhttp.dll)",
-    "version": "0.34.2-mejichan-direct",
+    "version": "0.34.2-mejichan-fast",
     "targetFileName": "winhttp.dll",
-    "sha256": "E2A11AB09C5A8CE1521A2CFC654258FC01BD20B998B210108058A13BE07A3147"
+    "sha256": "E5B4C99C4302D55C46D7F92434A96BA8E093800A238A0D2457A37F8F020D55BA"
   },
   "dependencies": {
     "vcRedistX64MinMajor": 14,

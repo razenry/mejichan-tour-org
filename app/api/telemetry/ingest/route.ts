@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { verifyTenantBridgeToken } from "@/lib/auth";
-import { parseTelemetry } from "@/lib/telemetry/schema";
+import { parseTelemetry, type TelemetryMessage } from "@/lib/telemetry/schema";
 import { raceSessionStore } from "@/lib/race-engine/sessionStore";
 
 const IngestEnvelopeSchema = z.object({
@@ -10,17 +10,24 @@ const IngestEnvelopeSchema = z.object({
   message: z.unknown(),
 });
 
+const BatchEnvelopeSchema = z.object({
+  tournamentId: z.string().min(1).max(64).optional().nullable(),
+  matchId: z.string().min(1).max(64).optional().nullable(),
+  batch: z.array(z.unknown()).min(1).max(32),
+});
+
 /**
- * Supports TWO ingest modes seamlessly:
- *  1. Direct Mejichan Mode (zero Local Bridge required):
- *     POST /api/telemetry/ingest[?tournamentId=<id>&matchId=<id>]
- *     Header: Authorization: Bearer <personal-bridge-token>
- *     Body: Raw TelemetryMessage JSON directly from Hachimi-Edge (winhttp.dll)
- *     If `tournamentId` is omitted, automatically routes to the token owner's active tournament.
+ * Supports THREE ingest modes seamlessly with sub-millisecond hot path:
+ *  1. Direct Mejichan Batch Mode (lowest online VPS latency — 1 Keep-Alive POST per burst):
+ *     POST /api/telemetry/ingest[?tournamentId=<id>]
+ *     Body: { batch: TelemetryMessage[] }
  *
- *  2. Local Race Bridge Envelope Mode (backward-compatible):
+ *  2. Direct Mejichan Single Mode:
+ *     POST /api/telemetry/ingest[?tournamentId=<id>&matchId=<id>]
+ *     Body: Raw TelemetryMessage JSON directly from Hachimi-Edge (winhttp.dll)
+ *
+ *  3. Local Race Bridge Envelope Mode (backward-compatible):
  *     POST /api/telemetry/ingest
- *     Header: Authorization: Bearer <bridge-token>
  *     Body: { tournamentId, matchId?, message: TelemetryMessage }
  */
 export async function POST(req: NextRequest) {
@@ -39,13 +46,22 @@ export async function POST(req: NextRequest) {
 
   let requestedTournamentId: string | null = queryTournamentId;
   let matchId: string | null = queryMatchId;
-  let rawMessage: unknown = body;
+  let rawMessages: unknown[] = [];
 
-  const envParsed = IngestEnvelopeSchema.safeParse(body);
-  if (envParsed.success) {
-    requestedTournamentId = envParsed.data.tournamentId;
-    matchId = envParsed.data.matchId ?? queryMatchId;
-    rawMessage = envParsed.data.message;
+  const batchParsed = BatchEnvelopeSchema.safeParse(body);
+  if (batchParsed.success) {
+    requestedTournamentId = batchParsed.data.tournamentId ?? queryTournamentId;
+    matchId = batchParsed.data.matchId ?? queryMatchId;
+    rawMessages = batchParsed.data.batch;
+  } else {
+    const envParsed = IngestEnvelopeSchema.safeParse(body);
+    if (envParsed.success) {
+      requestedTournamentId = envParsed.data.tournamentId;
+      matchId = envParsed.data.matchId ?? queryMatchId;
+      rawMessages = [envParsed.data.message];
+    } else {
+      rawMessages = [body];
+    }
   }
 
   const auth = await verifyTenantBridgeToken(req, requestedTournamentId);
@@ -53,24 +69,39 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
   }
 
-  const tel = parseTelemetry(rawMessage);
-  if (!tel.ok) {
-    return NextResponse.json({ success: false, error: tel.error }, { status: 400 });
+  const validMessages: TelemetryMessage[] = [];
+  let firstError: string | null = null;
+  for (const raw of rawMessages) {
+    const parsed = parseTelemetry(raw);
+    if (parsed.ok) {
+      validMessages.push(parsed.message);
+    } else if (!firstError) {
+      firstError = parsed.error;
+    }
   }
 
-  const result = await raceSessionStore.ingestTelemetry(auth.tournamentId, tel.message, {
-    matchId,
-  });
+  if (validMessages.length === 0) {
+    return NextResponse.json(
+      { success: false, error: firstError || "Invalid telemetry message" },
+      { status: 400 },
+    );
+  }
+
+  let lastResult = null;
+  for (const msg of validMessages) {
+    lastResult = await raceSessionStore.ingestTelemetry(auth.tournamentId, msg, { matchId });
+  }
 
   return NextResponse.json({
     success: true,
     data: {
       tournamentId: auth.tournamentId,
-      status: result.state.status,
-      simulated: result.state.simulated,
-      lastSeq: result.state.lastSeq,
-      dbSessionId: result.dbSessionId,
-      counters: result.state.counters,
+      accepted: validMessages.length,
+      status: lastResult!.state.status,
+      simulated: lastResult!.state.simulated,
+      lastSeq: lastResult!.state.lastSeq,
+      dbSessionId: lastResult!.dbSessionId,
+      counters: lastResult!.state.counters,
     },
   });
 }

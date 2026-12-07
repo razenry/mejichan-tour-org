@@ -20,8 +20,27 @@ import {
 } from "@/lib/race-engine/status";
 import type { TelemetryMessage } from "@/lib/telemetry/schema";
 
-const FRAME_BROADCAST_INTERVAL_MS = 100;
+const FRAME_BROADCAST_INTERVAL_MS = 50;
 export const DEFAULT_STALE_AFTER_MS = 5000;
+
+const LIFECYCLE_EVENT_KINDS = new Set([
+  "bridge_connected",
+  "bridge_lost",
+  "room_detected",
+  "room_changed",
+  "room_confirmed",
+  "room_cancelled",
+  "room_disconnected",
+  "race_roster_locked",
+  "race_detected",
+  "mapping_confirmed",
+  "race_started",
+  "runner_finished",
+  "race_completed",
+  "race_invalidated",
+  "telemetry_stale",
+  "telemetry_recovered",
+]);
 
 export interface SerializedLiveRunner {
   gate: number;
@@ -147,6 +166,7 @@ interface TournamentRuntime {
   dbRoomSessionId: string | null;
   matchId: string | null;
   lastFrameBroadcastAtMs: number;
+  persistChain: Promise<void>;
 }
 
 class RaceSessionStore {
@@ -161,6 +181,7 @@ class RaceSessionStore {
         dbRoomSessionId: null,
         matchId: null,
         lastFrameBroadcastAtMs: 0,
+        persistChain: Promise.resolve(),
       };
       this.sessions.set(tournamentId, runtime);
     }
@@ -234,22 +255,21 @@ class RaceSessionStore {
     const newEvents = nextState.timeline.slice(prevTimelineLen);
     const shouldPersist = options?.persist !== false;
 
-    if (shouldPersist) {
-      await this.persistTransition(tournamentId, rt, prevState, nextState, newEvents);
-    }
-
     const nowMs = Date.now();
     const isFrame = event.type === "telemetry" && event.message.type === "frame";
+    const isSkill = event.type === "telemetry" && event.message.type === "skill_used";
     const statusChanged = prevState.status !== nextState.status || prevState.stale !== nextState.stale;
     const roomChanged =
       prevState.room?.roomId !== nextState.room?.roomId ||
       prevState.room?.updatedAtMs !== nextState.room?.updatedAtMs ||
       prevState.room?.confirmationStatus !== nextState.room?.confirmationStatus ||
       prevState.room?.rosterLocked !== nextState.room?.rosterLocked;
-    const hasMeaningfulEvent = newEvents.some(
-      (e) => e.kind !== "duplicate_ignored" && e.kind !== "out_of_order_ignored",
+    const hasLifecycleEvent = newEvents.some((e) => LIFECYCLE_EVENT_KINDS.has(e.kind));
+    const hasLiveDeltaEvent = newEvents.some(
+      (e) => e.kind === "position_changed" || e.kind === "skill_used",
     );
 
+    // 1. Broadcast SSE IMMEDIATELY from memory (zero DB wait!) so OBS updates in sub-second realtime.
     if (roomChanged) {
       realtimeHub.broadcast(tournamentId, "room_state_updated", {
         room: nextState.room,
@@ -257,7 +277,7 @@ class RaceSessionStore {
       });
     }
 
-    if (statusChanged || hasMeaningfulEvent) {
+    if (statusChanged || hasLifecycleEvent) {
       const livePayload = serializeLiveRacePayload(nextState, nowMs);
       realtimeHub.broadcast(tournamentId, "race_state_updated", {
         ...livePayload,
@@ -265,13 +285,32 @@ class RaceSessionStore {
         events: newEvents,
       });
       rt.lastFrameBroadcastAtMs = nowMs;
-    } else if (isFrame && nowMs - rt.lastFrameBroadcastAtMs >= FRAME_BROADCAST_INTERVAL_MS) {
+    } else if (
+      hasLiveDeltaEvent ||
+      isSkill ||
+      (isFrame && nowMs - rt.lastFrameBroadcastAtMs >= FRAME_BROADCAST_INTERVAL_MS)
+    ) {
       realtimeHub.broadcast(
         tournamentId,
         "race_frame",
         serializeLiveRacePayload(nextState, nowMs),
       );
       rt.lastFrameBroadcastAtMs = nowMs;
+    }
+
+    // 2. Persist meaningful transitions cleanly:
+    //    - High-frequency mid-race frames/position_changed/skill_used NEVER block the HTTP response!
+    //    - Structural/operator/lifecycle transitions persist via serialized per-tournament chain.
+    if (shouldPersist && (statusChanged || roomChanged || hasLifecycleEvent || !rt.dbSessionId)) {
+      const isOperatorAction = event.type !== "telemetry";
+      const persistTask = () =>
+        this.persistTransition(tournamentId, rt, prevState, nextState, newEvents).catch((err) => {
+          console.error("[raceSessionStore] persistTransition warning:", err);
+        });
+      rt.persistChain = rt.persistChain.then(persistTask, persistTask);
+      if (isOperatorAction) {
+        await rt.persistChain;
+      }
     }
 
     if (event.type === "operator_reset") {

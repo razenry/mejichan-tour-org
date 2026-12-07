@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/auth";
+import { invalidateBridgeTokenCache, requireUser } from "@/lib/auth";
 import { generateOpaqueToken, hashOpaqueToken } from "@/lib/security/password";
 import { recordAuditLog } from "@/lib/security/audit";
 
@@ -123,6 +123,8 @@ export async function DELETE(req: NextRequest) {
   if (updated.count === 0) {
     return NextResponse.json({ success: false, error: "Token not found" }, { status: 404 });
   }
+
+  invalidateBridgeTokenCache(parsed.data.tokenId);
 
   await recordAuditLog({
     userId: auth.user.id,

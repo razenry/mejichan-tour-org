@@ -546,10 +546,33 @@ export async function assertSpotlightAccess(req: NextRequest, configId: string) 
   return { ok: true as const, user: access.user, config };
 }
 
+interface CachedBridgeAuth {
+  tokenId: string;
+  actor: string;
+  userId: string;
+  tournamentId: string;
+  expiresAtMs: number;
+  lastUsedDbAtMs: number;
+}
+
+const BRIDGE_TOKEN_CACHE_TTL_MS = 15_000;
+const BRIDGE_LAST_USED_THROTTLE_MS = 60_000;
+const BRIDGE_TOKEN_CACHE = new Map<string, CachedBridgeAuth>();
+
+export function invalidateBridgeTokenCache(tokenId?: string) {
+  if (!tokenId) {
+    BRIDGE_TOKEN_CACHE.clear();
+    return;
+  }
+  for (const [k, v] of BRIDGE_TOKEN_CACHE.entries()) {
+    if (v.tokenId === tokenId) BRIDGE_TOKEN_CACHE.delete(k);
+  }
+}
+
 /**
  * Verifies telemetry ingest authorization for a specific tournament (or auto-resolves
  * the token owner's active tournament when `tournamentId` is omitted in Direct Mejichan mode):
- *  1. Checks per-user `UserBridgeToken` (must belong to tournament owner or SUPER_ADMIN).
+ *  1. Checks per-user `UserBridgeToken` (with 15s in-memory TTL cache to keep live race ingest <1ms).
  *  2. Falls back to global `BRIDGE_INGEST_TOKEN` for Super Admin / legacy single-bridge setups.
  */
 export async function verifyTenantBridgeToken(
@@ -571,6 +594,24 @@ export async function verifyTenantBridgeToken(
 
   if (candidate) {
     const tokenHash = hashOpaqueToken(candidate);
+    const cacheKey = `${tokenHash}:${requestedTournamentId ?? "AUTO"}`;
+    const nowMs = Date.now();
+    const cached = BRIDGE_TOKEN_CACHE.get(cacheKey);
+    if (cached && cached.expiresAtMs > nowMs) {
+      if (nowMs - cached.lastUsedDbAtMs >= BRIDGE_LAST_USED_THROTTLE_MS) {
+        cached.lastUsedDbAtMs = nowMs;
+        void prisma.userBridgeToken
+          .update({ where: { id: cached.tokenId }, data: { lastUsedAt: new Date(nowMs) } })
+          .catch(() => {});
+      }
+      return {
+        ok: true,
+        actor: cached.actor,
+        userId: cached.userId,
+        tournamentId: cached.tournamentId,
+      };
+    }
+
     const userToken = await prisma.userBridgeToken.findUnique({
       where: { tokenHash },
       include: { user: true },
@@ -578,6 +619,7 @@ export async function verifyTenantBridgeToken(
 
     if (userToken) {
       if (userToken.revokedAt || userToken.user.status !== "ACTIVE") {
+        invalidateBridgeTokenCache(userToken.id);
         return { ok: false, status: 401, error: "Bridge token revoked or account inactive" };
       }
 
@@ -629,8 +671,20 @@ export async function verifyTenantBridgeToken(
         resolvedTournamentId = activeTournament.id;
       }
 
+      if (BRIDGE_TOKEN_CACHE.size > 500) {
+        BRIDGE_TOKEN_CACHE.clear();
+      }
+      BRIDGE_TOKEN_CACHE.set(cacheKey, {
+        tokenId: userToken.id,
+        actor: userToken.user.username,
+        userId: userToken.userId,
+        tournamentId: resolvedTournamentId,
+        expiresAtMs: nowMs + BRIDGE_TOKEN_CACHE_TTL_MS,
+        lastUsedDbAtMs: nowMs,
+      });
+
       void prisma.userBridgeToken
-        .update({ where: { id: userToken.id }, data: { lastUsedAt: new Date() } })
+        .update({ where: { id: userToken.id }, data: { lastUsedAt: new Date(nowMs) } })
         .catch(() => {});
 
       return {
