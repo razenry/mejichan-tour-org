@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { UmaSkillCreateSchema } from "@/lib/validations";
+import { requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const q = (req.nextUrl.searchParams.get("q") || "").trim();
     const provenance = req.nextUrl.searchParams.get("provenance") || "";
@@ -44,6 +48,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const validated = UmaSkillCreateSchema.parse(body);

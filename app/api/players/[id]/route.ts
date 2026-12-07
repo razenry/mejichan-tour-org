@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { PlayerSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertPlayerAccess, assertTeamAccess } from "@/lib/auth";
 
 export async function PUT(
   req: NextRequest,
@@ -9,11 +10,17 @@ export async function PUT(
 ) {
   try {
     const { id } = await params;
+    const pAccess = await assertPlayerAccess(req, id);
+    if (!pAccess.ok) return pAccess.response;
+
     const body = await req.json();
     const validated = PlayerSchema.partial().parse(body);
 
     // Reassign team if teamId is provided
     if (validated.teamId) {
+      const tAccess = await assertTeamAccess(req, validated.teamId);
+      if (!tAccess.ok) return tAccess.response;
+
       const targetTeam = await prisma.team.findUnique({
         where: { id: validated.teamId },
         include: { members: true, tournament: true },
@@ -77,6 +84,9 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
+    const pAccess = await assertPlayerAccess(req, id);
+    if (!pAccess.ok) return pAccess.response;
+
     const player = await prisma.player.findUnique({
       where: { id },
       include: {

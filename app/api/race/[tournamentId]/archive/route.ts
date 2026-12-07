@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { verifyOperatorRequest } from "@/lib/auth";
+import { assertTournamentAccess } from "@/lib/auth";
 import { realtimeHub } from "@/lib/events";
 import {
   RaceResultArchiveCreateSchema,
@@ -20,6 +20,9 @@ export async function GET(
 ) {
   try {
     const { tournamentId } = await params;
+    const access = await assertTournamentAccess(req, tournamentId);
+    if (!access.ok) return access.response;
+
     const matchId = req.nextUrl.searchParams.get("matchId");
 
     const archives = await prisma.raceResultArchive.findMany({
@@ -45,10 +48,11 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string }> },
 ) {
-  const auth = verifyOperatorRequest(req);
-  if (!auth.ok) return auth.response;
-
   const { tournamentId } = await params;
+  const access = await assertTournamentAccess(req, tournamentId);
+  if (!access.ok) return access.response;
+  const auth = { ok: true as const, actor: access.user.username };
+
   let body: unknown;
   try {
     body = await req.json();
@@ -101,10 +105,10 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string }> },
 ) {
-  const auth = verifyOperatorRequest(req);
-  if (!auth.ok) return auth.response;
-
   const { tournamentId } = await params;
+  const access = await assertTournamentAccess(req, tournamentId);
+  if (!access.ok) return access.response;
+
   let body: unknown;
   try {
     body = await req.json();
@@ -150,7 +154,7 @@ export async function PATCH(
       ...(rest.entries !== undefined
         ? { entries: rest.entries as unknown as Prisma.InputJsonValue }
         : {}),
-      recordedBy: auth.actor,
+      recordedBy: access.user.username,
     },
   });
 

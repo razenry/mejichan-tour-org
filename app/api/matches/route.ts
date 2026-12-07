@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { MatchSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertGroupAccess, assertTournamentAccess, requireUser } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,9 +12,19 @@ export async function GET(req: NextRequest) {
 
     const where: Record<string, unknown> = {};
     if (groupId) {
+      const access = await assertGroupAccess(req, groupId);
+      if (!access.ok) return access.response;
       where.groupId = groupId;
     } else if (tournamentId) {
+      const access = await assertTournamentAccess(req, tournamentId);
+      if (!access.ok) return access.response;
       where.group = { tournamentId };
+    } else {
+      const auth = await requireUser(req);
+      if (!auth.ok) return auth.response;
+      if (auth.user.role !== "SUPER_ADMIN") {
+        where.group = { tournament: { ownerId: auth.user.id } };
+      }
     }
 
     const matches = await prisma.match.findMany({
@@ -76,6 +87,9 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const validated = MatchSchema.parse(body);
+
+    const access = await assertGroupAccess(req, validated.groupId);
+    if (!access.ok) return access.response;
 
     const group = await prisma.group.findUnique({
       where: { id: validated.groupId },

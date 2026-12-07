@@ -2,15 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { TournamentSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { requireUser } from "@/lib/auth";
+import { generateOpaqueToken } from "@/lib/security/password";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const compact = req.nextUrl.searchParams.get("compact") === "1";
+    const ownerWhere =
+      auth.user.role === "SUPER_ADMIN" ? undefined : { ownerId: auth.user.id };
 
     if (compact) {
       const compactTournaments = await prisma.tournament.findMany({
+        where: ownerWhere,
         orderBy: { createdAt: "desc" },
         include: {
           groups: {
@@ -36,6 +44,7 @@ export async function GET(req: NextRequest) {
     }
 
     const rawTournaments = await prisma.tournament.findMany({
+      where: ownerWhere,
       orderBy: { createdAt: "desc" },
       include: {
         groups: {
@@ -106,12 +115,17 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const validated = TournamentSchema.parse(body);
 
     const tournament = await prisma.tournament.create({
       data: {
+        ownerId: auth.user.id,
+        overlayAccessKey: generateOpaqueToken(24),
         name: validated.name,
         day: validated.day || "Day 1",
         stage: validated.stage || "Group Stage",

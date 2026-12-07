@@ -1,0 +1,116 @@
+# =============================================================================
+# UMA MUSUME LEAGUE — TURNKEY ALL-IN-ONE DOCKER STACK
+# Menjalankan seluruh stack (Network terisolasi + PostgreSQL 17 + Redis 7 +
+# Auto-Migration & Bootstrap Super Admin + Next.js App) dengan 1 perintah:
+#   docker compose up -d --build
+#
+# Untuk deployment VPS dengan domain + HTTPS otomatis (Caddy), gunakan:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: uml-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-uma_league}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-uma_league_docker_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-uma_league}
+    volumes:
+      - uml_postgres_data:/var/lib/postgresql/data
+      - ./backups:/backups
+    networks:
+      - uml-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-uma_league} -d ${POSTGRES_DB:-uma_league}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    container_name: uml-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-uma_redis_docker_2026}"]
+    volumes:
+      - uml_redis_data:/data
+    networks:
+      - uml-network
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-uma_redis_docker_2026} ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrator
+    container_name: uml-migrate
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-uma_league}:${POSTGRES_PASSWORD:-uma_league_docker_2026}@postgres:5432/${POSTGRES_DB:-uma_league}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@umamusume-league.local}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-superadmin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-AdminOjolCup2026!}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - uml-network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+    container_name: uml-app
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      APP_URL: ${APP_URL:-http://127.0.0.1:3000}
+      NEXT_PUBLIC_APP_URL: ${APP_URL:-http://127.0.0.1:3000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-uma_league}:${POSTGRES_PASSWORD:-uma_league_docker_2026}@postgres:5432/${POSTGRES_DB:-uma_league}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-uma_redis_docker_2026}@redis:6379/0
+      SESSION_SECRET: ${SESSION_SECRET:-change-me-local-docker-session-secret-32chars}
+      OPERATOR_SESSION_SECRET: ${OPERATOR_SESSION_SECRET:-change-me-local-docker-operator-secret-32chars}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-ojolcup-admin-2026}
+      BRIDGE_INGEST_TOKEN: ${BRIDGE_INGEST_TOKEN:-ojolcup-bridge-token-2026}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SMTP_FROM: ${SMTP_FROM:-noreply@umamusume-league.local}
+      MAIL_WEBHOOK_URL: ${MAIL_WEBHOOK_URL:-}
+      MAIL_WEBHOOK_SECRET: ${MAIL_WEBHOOK_SECRET:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - uml_uploads:/app/public/uploads
+    networks:
+      - uml-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+volumes:
+  uml_postgres_data:
+  uml_redis_data:
+  uml_uploads:
+
+networks:
+  uml-network:
+    name: uml-network
+    driver: bridge

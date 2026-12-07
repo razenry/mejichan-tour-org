@@ -13,8 +13,8 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB raw input limit
 const MAX_DIMENSION = 160; // crisp & lightweight for overlay badges
 
 async function compressImageToDataUrl(file: File): Promise<string> {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("File harus berupa gambar (PNG, JPG, WebP, atau GIF).");
+  if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
+    throw new Error("File harus berupa gambar raster (PNG, JPG, WebP, atau GIF). SVG ditolak demi keamanan.");
   }
   if (file.size > MAX_FILE_BYTES) {
     throw new Error("Ukuran file maksimal 5MB.");
@@ -26,11 +26,6 @@ async function compressImageToDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("Gagal membaca file gambar."));
     reader.readAsDataURL(file);
   });
-
-  // SVGs stay crisp as-is if small
-  if (file.type === "image/svg+xml" && rawDataUrl.length < 120_000) {
-    return rawDataUrl;
-  }
 
   return new Promise<string>((resolve, reject) => {
     const img = new window.Image();

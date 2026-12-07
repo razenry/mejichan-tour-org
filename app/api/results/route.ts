@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { MatchResultSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertMatchAccess } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,6 +12,9 @@ export async function GET(req: NextRequest) {
     if (!matchId) {
       return NextResponse.json({ success: false, error: "matchId required" }, { status: 400 });
     }
+
+    const access = await assertMatchAccess(req, matchId);
+    if (!access.ok) return access.response;
 
     const results = await prisma.matchResult.findMany({
       where: { matchId },
@@ -38,6 +42,9 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const validated = MatchResultSchema.parse(body);
+
+    const access = await assertMatchAccess(req, validated.matchId);
+    if (!access.ok) return access.response;
 
     const match = await prisma.match.findUnique({
       where: { id: validated.matchId },

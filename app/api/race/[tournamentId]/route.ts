@@ -9,6 +9,7 @@ import {
   type PresentationMode,
   type PreRaceBigThreeState,
 } from "@/lib/race-engine/presentation";
+import { assertTournamentAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,8 @@ export async function GET(
 ) {
   try {
     const { tournamentId } = await params;
+    const access = await assertTournamentAccess(req, tournamentId);
+    if (!access.ok) return access.response;
     const queryMatchId = req.nextUrl.searchParams.get("matchId");
 
     const [tournament, overlay] = await Promise.all([

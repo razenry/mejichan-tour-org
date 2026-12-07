@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { OverlaySettingsUpdateSchema } from "@/lib/validations";
 import { spotlightConfigInclude } from "@/app/api/spotlight/route";
 import { realtimeHub } from "@/lib/events";
+import { assertOverlayOrUserAccess, assertTournamentAccess } from "@/lib/auth";
 import { raceSessionStore, serializeLiveRacePayload } from "@/lib/race-engine/sessionStore";
 import { getLatestOfficialResult } from "@/lib/race-engine/repository";
 import { computeStandings, normalizeScoringRules, type OfficialResult } from "@/lib/race-engine/results";
@@ -79,6 +80,8 @@ export async function GET(
 ) {
   try {
     const { tournamentId } = await params;
+    const access = await assertOverlayOrUserAccess(req, tournamentId);
+    if (!access.ok) return access.response;
 
     let overlaySettings = await prisma.overlaySettings.findUnique({
       where: { tournamentId },
@@ -339,6 +342,9 @@ export async function POST(
 ) {
   try {
     const { tournamentId } = await params;
+    const access = await assertTournamentAccess(req, tournamentId);
+    if (!access.ok) return access.response;
+
     const body = await req.json();
     const validated = OverlaySettingsUpdateSchema.parse(body);
 

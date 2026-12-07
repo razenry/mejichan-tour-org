@@ -4,15 +4,18 @@ import {
   generateRaceResultPdf,
   type RaceResultArchivePdfEntry,
 } from "@/lib/pdf/raceResultPdf";
+import { assertTournamentAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string; archiveId: string }> },
 ) {
   try {
     const { tournamentId, archiveId } = await params;
+    const access = await assertTournamentAccess(req, tournamentId);
+    if (!access.ok) return access.response;
 
     const archive = await prisma.raceResultArchive.findFirst({
       where: { id: archiveId, tournamentId },

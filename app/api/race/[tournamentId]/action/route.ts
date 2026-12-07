@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { verifyOperatorRequest } from "@/lib/auth";
+import { assertTournamentAccess } from "@/lib/auth";
 import { realtimeHub } from "@/lib/events";
 import { prisma } from "@/lib/prisma";
 import { raceSessionStore } from "@/lib/race-engine/sessionStore";
@@ -106,8 +106,10 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string }> },
 ) {
-  const auth = verifyOperatorRequest(req);
-  if (!auth.ok) return auth.response;
+  const { tournamentId } = await params;
+  const access = await assertTournamentAccess(req, tournamentId);
+  if (!access.ok) return access.response;
+  const auth = { ok: true as const, actor: access.user.username };
 
   let body: unknown;
   try {
@@ -124,7 +126,6 @@ export async function POST(
     );
   }
 
-  const { tournamentId } = await params;
   const nowMs = Date.now();
   const data = parsed.data;
 

@@ -1,12 +1,28 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { realtimeHub } from "@/lib/events";
+import { assertOverlayOrUserAccess, requireSuperAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const tournamentId = searchParams.get("tournamentId") || "*";
+  const tournamentId = searchParams.get("tournamentId")?.trim() || "";
 
+  if (!tournamentId || tournamentId === "*") {
+    // Wildcard SSE subscription across all tenants is strictly SUPER_ADMIN only
+    const adminAuth = await requireSuperAdmin(req);
+    if (!adminAuth.ok) {
+      return NextResponse.json(
+        { success: false, error: "tournamentId and valid authorization required" },
+        { status: adminAuth.response.status },
+      );
+    }
+  } else {
+    const access = await assertOverlayOrUserAccess(req, tournamentId);
+    if (!access.ok) return access.response;
+  }
+
+  const scopedId = tournamentId || "*";
   const encoder = new TextEncoder();
 
   let unsubscribe: (() => void) | null = null;
@@ -14,12 +30,10 @@ export async function GET(req: NextRequest) {
 
   const stream = new ReadableStream({
     start(controller) {
-      // Send initial connect frame
-      const initialPayload = `data: ${JSON.stringify({ type: "connected", tournamentId, timestamp: Date.now() })}\n\n`;
+      const initialPayload = `data: ${JSON.stringify({ type: "connected", tournamentId: scopedId, timestamp: Date.now() })}\n\n`;
       controller.enqueue(encoder.encode(initialPayload));
 
-      // Subscribe to realtime hub
-      unsubscribe = realtimeHub.subscribe(tournamentId, (event) => {
+      unsubscribe = realtimeHub.subscribe(scopedId, (event) => {
         try {
           const payload = `data: ${JSON.stringify(event)}\n\n`;
           controller.enqueue(encoder.encode(payload));
@@ -33,18 +47,13 @@ export async function GET(req: NextRequest) {
         try {
           controller.enqueue(encoder.encode(": heartbeat\n\n"));
         } catch {
-          // stream might be closed
           if (heartbeatInterval) clearInterval(heartbeatInterval);
         }
       }, 15000);
     },
     cancel() {
-      if (unsubscribe) {
-        unsubscribe();
-      }
-      if (heartbeatInterval) {
-        clearInterval(heartbeatInterval);
-      }
+      if (unsubscribe) unsubscribe();
+      if (heartbeatInterval) clearInterval(heartbeatInterval);
     },
   });
 
@@ -57,4 +66,3 @@ export async function GET(req: NextRequest) {
     },
   });
 }
-

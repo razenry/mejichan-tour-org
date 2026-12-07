@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { SpotlightConfigCreateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertTournamentAccess, requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -47,8 +48,24 @@ export const spotlightConfigInclude = {
 export async function GET(req: NextRequest) {
   try {
     const tournamentId = req.nextUrl.searchParams.get("tournamentId");
+    if (tournamentId) {
+      const access = await assertTournamentAccess(req, tournamentId);
+      if (!access.ok) return access.response;
+    } else {
+      const auth = await requireUser(req);
+      if (!auth.ok) return auth.response;
+      const configs = await prisma.spotlightConfiguration.findMany({
+        where:
+          auth.user.role === "SUPER_ADMIN"
+            ? undefined
+            : { tournament: { ownerId: auth.user.id } },
+        orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
+        include: spotlightConfigInclude,
+      });
+      return NextResponse.json({ success: true, data: configs });
+    }
     const configs = await prisma.spotlightConfiguration.findMany({
-      where: tournamentId ? { tournamentId } : undefined,
+      where: { tournamentId },
       orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
       include: spotlightConfigInclude,
     });
@@ -67,6 +84,9 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const validated = SpotlightConfigCreateSchema.parse(body);
+
+    const access = await assertTournamentAccess(req, validated.tournamentId);
+    if (!access.ok) return access.response;
 
     const existingCount = await prisma.spotlightConfiguration.count({
       where: { tournamentId: validated.tournamentId },

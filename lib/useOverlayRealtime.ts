@@ -576,7 +576,12 @@ export function useOverlayRealtime(tournamentId: string) {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const res = await fetch(`/api/overlay/${tournamentId}`, {
+      const overlayKey =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("key")
+          : null;
+      const keyQuery = overlayKey ? `?key=${encodeURIComponent(overlayKey)}` : "";
+      const res = await fetch(`/api/overlay/${tournamentId}${keyQuery}`, {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -662,7 +667,12 @@ export function useOverlayRealtime(tournamentId: string) {
 
     let sse: EventSource | null = null;
     try {
-      sse = new EventSource(`/api/realtime?tournamentId=${tournamentId}`);
+      const overlayKey =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("key")
+          : null;
+      const sseKeyParam = overlayKey ? `&key=${encodeURIComponent(overlayKey)}` : "";
+      sse = new EventSource(`/api/realtime?tournamentId=${encodeURIComponent(tournamentId)}${sseKeyParam}`);
 
       sse.onopen = () => {
         connectedRef.current = true;

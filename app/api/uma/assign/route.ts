@@ -3,11 +3,15 @@ import { prisma } from "@/lib/prisma";
 import { AssignUmaSchema } from "@/lib/validations";
 import { getOrFetchCharacterDetail, getCharacterOutfits } from "@/lib/umapyoi";
 import { realtimeHub } from "@/lib/events";
+import { assertMatchAccess } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const validated = AssignUmaSchema.parse(body);
+
+    const access = await assertMatchAccess(req, validated.matchId);
+    if (!access.ok) return access.response;
 
     const character = await getOrFetchCharacterDetail(validated.charaId);
 

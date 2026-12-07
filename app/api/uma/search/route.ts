@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { searchCharacters } from "@/lib/umapyoi";
+import { requireUser } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("q") || "";

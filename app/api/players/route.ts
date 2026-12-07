@@ -2,18 +2,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { PlayerSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertTeamAccess, requireUser } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("query")?.trim();
 
+    const ownerFilter =
+      auth.user.role === "SUPER_ADMIN" ? {} : { ownerId: auth.user.id };
+
     const players = await prisma.player.findMany({
       where: query
         ? {
+            ...ownerFilter,
             name: { contains: query, mode: "insensitive" },
           }
-        : undefined,
+        : ownerFilter,
       orderBy: { name: "asc" },
       include: {
         teamMembers: {
@@ -43,6 +51,9 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const validated = PlayerSchema.parse(body);
 
+    const access = await assertTeamAccess(req, validated.teamId);
+    if (!access.ok) return access.response;
+
     const team = await prisma.team.findUnique({
       where: { id: validated.teamId },
       include: {
@@ -66,9 +77,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Create player and attach to team
+    // Create player and attach to team (scoped to tournament owner)
     const player = await prisma.player.create({
       data: {
+        ownerId: team.tournament.ownerId ?? access.user.id,
         name: validated.name.trim(),
         teamMembers: {
           create: {

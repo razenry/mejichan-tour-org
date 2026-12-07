@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
   Activity,
   Check,
   Copy,
   ExternalLink,
+  LogOut,
   Radio,
+  Settings,
+  Shield,
   Sparkles,
   Trophy,
 } from "lucide-react";
@@ -22,6 +25,7 @@ interface AdminShellProps {
     day?: string | null;
     stage?: string | null;
     status: string;
+    overlayAccessKey?: string | null;
   } | null;
   currentGroup?: {
     id: string;
@@ -38,6 +42,13 @@ interface AdminShellProps {
   } | null;
   overlayMode?: string;
   loading?: boolean;
+}
+
+interface SessionUserInfo {
+  id: string;
+  username: string;
+  email: string;
+  role: "SUPER_ADMIN" | "USER";
 }
 
 const MODE_LABELS: Record<string, string> = {
@@ -62,7 +73,24 @@ export function AdminShell({
   loading = false,
 }: AdminShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [copiedMaster, setCopiedMaster] = useState(false);
+  const [me, setMe] = useState<SessionUserInfo | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((json) => {
+        if (active && json?.authenticated && json.user) {
+          setMe(json.user as SessionUserInfo);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const navItems = [
     {
@@ -86,13 +114,43 @@ export function AdminShell({
       icon: Trophy,
       active: pathname.startsWith("/admin/tournaments"),
     },
+    {
+      label: "Workspace Settings",
+      hint: "Config, tokens & installer",
+      href: "/admin/settings",
+      icon: Settings,
+      active: pathname.startsWith("/admin/settings"),
+    },
+    ...(me?.role === "SUPER_ADMIN"
+      ? [
+          {
+            label: "Super Admin",
+            hint: "Users, invites & audit",
+            href: "/admin/users",
+            icon: Shield,
+            active: pathname.startsWith("/admin/users"),
+          },
+        ]
+      : []),
   ];
+
+  const overlayQuery = tournament?.overlayAccessKey
+    ? `?key=${encodeURIComponent(tournament.overlayAccessKey)}`
+    : "";
 
   const copyMasterUrl = () => {
     if (!tournament || typeof window === "undefined") return;
-    navigator.clipboard.writeText(`${window.location.origin}/overlay/${tournament.id}`);
+    navigator.clipboard.writeText(
+      `${window.location.origin}/overlay/${tournament.id}${overlayQuery}`,
+    );
     setCopiedMaster(true);
     setTimeout(() => setCopiedMaster(false), 2000);
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    router.push("/login");
+    router.refresh();
   };
 
   const formattedMode = overlayMode
@@ -118,8 +176,8 @@ export function AdminShell({
           </div>
         </div>
 
-        {/* Focused 3-Item Sidebar Navigation */}
-        <nav className="flex-1 px-3 py-4 space-y-1.5">
+        {/* Sidebar Navigation */}
+        <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -150,8 +208,33 @@ export function AdminShell({
           })}
         </nav>
 
-        {/* Bottom OBS Quick-Access Card */}
+        {/* Bottom Account + OBS Quick-Access Card */}
         <div className="p-3 space-y-2 border-t border-[#2A253D] bg-[#161321]">
+          {me && (
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#2A253D]">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-white truncate">{me.username}</div>
+                <span
+                  className={`inline-block text-[9px] font-black uppercase px-1.5 py-0.5 rounded mt-0.5 ${
+                    me.role === "SUPER_ADMIN"
+                      ? "bg-amber-400/20 text-amber-300 border border-amber-400/40"
+                      : "bg-sky-400/15 text-sky-300 border border-sky-400/30"
+                  }`}
+                >
+                  {me.role === "SUPER_ADMIN" ? "SUPER ADMIN" : "USER"}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Keluar"
+                className="p-1.5 rounded-lg bg-[#12101A] hover:bg-rose-500/20 border border-[#2A253D] hover:border-rose-400/40 text-zinc-400 hover:text-rose-200 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center justify-between text-[11px]">
             <span className="font-bold uppercase tracking-wider text-zinc-400">
               Active Scene
@@ -189,7 +272,7 @@ export function AdminShell({
               </button>
 
               <a
-                href={`/overlay/${tournament.id}`}
+                href={`/overlay/${tournament.id}${overlayQuery}`}
                 target="_blank"
                 rel="noreferrer"
                 className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#12101A] hover:bg-white/[0.06] border border-[#2A253D] text-zinc-200 transition-colors"
@@ -263,7 +346,7 @@ export function AdminShell({
                   <span>OBS Sources</span>
                 </Link>
                 <a
-                  href={`/overlay/${tournament.id}`}
+                  href={`/overlay/${tournament.id}${overlayQuery}`}
                   target="_blank"
                   rel="noreferrer"
                   className="px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 bg-[#FACC15]/15 hover:bg-[#FACC15]/25 border border-[#FACC15]/40 text-[#FACC15] transition-colors"

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,9 @@ export function computeProfileCompleteness(profile: {
  * with search & completeness indicator.
  */
 export async function GET(req: NextRequest) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const q = req.nextUrl.searchParams.get("q")?.trim() || "";
     const limit = Math.min(200, Math.max(10, Number(req.nextUrl.searchParams.get("limit") || 120)));

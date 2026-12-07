@@ -4,13 +4,17 @@ import { prisma } from "@/lib/prisma";
 import { UmaProfileUpdateSchema } from "@/lib/validations";
 import { computeProfileCompleteness, umaProfileInclude } from "@/app/api/profiles/route";
 import { realtimeHub } from "@/lib/events";
+import { requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ outfitId: string }> }
 ) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { outfitId } = await params;
     const profile = await prisma.umaOutfit.findUnique({
@@ -40,6 +44,9 @@ export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ outfitId: string }> }
 ) {
+  const auth = await requireUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { outfitId } = await params;
     const body = await req.json();

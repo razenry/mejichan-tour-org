@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { realtimeHub } from "@/lib/events";
+import { assertTournamentAccess } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
@@ -41,6 +42,8 @@ export async function POST(req: NextRequest) {
             { status: 404 }
           );
         }
+        const pAccess = await assertTournamentAccess(req, participant.match.group.tournamentId);
+        if (!pAccess.ok) return pAccess.response;
         await prisma.matchParticipant.delete({ where: { id: participantId } });
         realtimeHub.broadcast(participant.match.group.tournamentId, "uma_removed", {
           matchId: matchId || participant.matchId,
@@ -52,6 +55,8 @@ export async function POST(req: NextRequest) {
     }
 
     const tournamentId = memberUma.match.group.tournamentId;
+    const access = await assertTournamentAccess(req, tournamentId);
+    if (!access.ok) return access.response;
 
     if (removeParticipant) {
       await prisma.matchParticipant.delete({ where: { id: memberUma.participantId } });

@@ -3,15 +3,18 @@ import { prisma } from "@/lib/prisma";
 import { SpotlightConfigUpdateSchema } from "@/lib/validations";
 import { spotlightConfigInclude } from "@/app/api/spotlight/route";
 import { realtimeHub } from "@/lib/events";
+import { assertSpotlightAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ configId: string }> }
 ) {
   try {
     const { configId } = await params;
+    const access = await assertSpotlightAccess(req, configId);
+    if (!access.ok) return access.response;
     const cfg = await prisma.spotlightConfiguration.findUnique({
       where: { id: configId },
       include: spotlightConfigInclude,
@@ -38,6 +41,9 @@ export async function PUT(
 ) {
   try {
     const { configId } = await params;
+    const access = await assertSpotlightAccess(req, configId);
+    if (!access.ok) return access.response;
+
     const body = await req.json();
     const validated = SpotlightConfigUpdateSchema.parse(body);
 
@@ -108,11 +114,13 @@ export async function PUT(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ configId: string }> }
 ) {
   try {
     const { configId } = await params;
+    const access = await assertSpotlightAccess(req, configId);
+    if (!access.ok) return access.response;
     const existing = await prisma.spotlightConfiguration.findUnique({
       where: { id: configId },
     });

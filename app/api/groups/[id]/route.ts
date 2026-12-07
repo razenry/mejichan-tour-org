@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { GroupUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertGroupAccess } from "@/lib/auth";
 
 export async function PUT(
   req: NextRequest,
@@ -9,6 +10,9 @@ export async function PUT(
 ) {
   try {
     const { id } = await params;
+    const access = await assertGroupAccess(req, id);
+    if (!access.ok) return access.response;
+
     const body = await req.json();
     const validated = GroupUpdateSchema.parse(body);
 
@@ -32,6 +36,9 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
+    const access = await assertGroupAccess(req, id);
+    if (!access.ok) return access.response;
+
     const group = await prisma.group.delete({
       where: { id },
     });

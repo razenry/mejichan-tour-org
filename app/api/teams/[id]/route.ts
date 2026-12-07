@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { TeamUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertTeamAccess } from "@/lib/auth";
+import { validateSafeImageUrl } from "@/lib/security/uploadValidation";
 
 export async function PUT(
   req: NextRequest,
@@ -9,8 +11,20 @@ export async function PUT(
 ) {
   try {
     const { id } = await params;
+    const access = await assertTeamAccess(req, id);
+    if (!access.ok) return access.response;
+
     const body = await req.json();
     const validated = TeamUpdateSchema.parse(body);
+
+    let safeLogoUrl: string | null | undefined = undefined;
+    if (validated.logoUrl !== undefined) {
+      const check = validateSafeImageUrl(validated.logoUrl);
+      if (!check.ok) {
+        return NextResponse.json({ success: false, error: check.error }, { status: 400 });
+      }
+      safeLogoUrl = check.value;
+    }
 
     const team = await prisma.team.update({
       where: { id },
@@ -18,7 +32,7 @@ export async function PUT(
         name: validated.name,
         shortName: validated.shortName,
         color: validated.color,
-        logoUrl: validated.logoUrl,
+        logoUrl: safeLogoUrl,
         order: validated.order,
       },
       include: {
@@ -43,6 +57,9 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
+    const access = await assertTeamAccess(req, id);
+    if (!access.ok) return access.response;
+
     const team = await prisma.team.findUnique({
       where: { id },
     });

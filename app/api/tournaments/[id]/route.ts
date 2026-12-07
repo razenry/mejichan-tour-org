@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { TournamentUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertTournamentAccess } from "@/lib/auth";
+import { generateOpaqueToken } from "@/lib/security/password";
 
 export async function GET(
   req: NextRequest,
@@ -9,6 +11,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const access = await assertTournamentAccess(req, id);
+    if (!access.ok) return access.response;
+
     const raw = await prisma.tournament.findUnique({
       where: { id },
       include: {
@@ -144,13 +149,20 @@ export async function PUT(
 ) {
   try {
     const { id } = await params;
+    const access = await assertTournamentAccess(req, id);
+    if (!access.ok) return access.response;
+
     const body = await req.json();
+    const rotateOverlayKey = Boolean(
+      body && typeof body === "object" && (body as Record<string, unknown>).rotateOverlayKey === true,
+    );
     const validated = TournamentUpdateSchema.parse(body);
 
     const tournament = await prisma.tournament.update({
       where: { id },
       data: {
         ...validated,
+        ...(rotateOverlayKey ? { overlayAccessKey: generateOpaqueToken(24) } : {}),
         maxPlayersPerMatch:
           validated.maxPlayersPerMatch !== undefined
             ? Math.min(validated.maxPlayersPerMatch, 18)
@@ -180,6 +192,9 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
+    const access = await assertTournamentAccess(req, id);
+    if (!access.ok) return access.response;
+
     await prisma.tournament.delete({
       where: { id },
     });

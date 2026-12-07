@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   OPERATOR_COOKIE_NAME,
+  clearAllAuthCookies,
   createOperatorToken,
-  verifyOperatorRequest,
+  getAuthenticatedUser,
 } from "@/lib/auth";
 
 const LoginSchema = z.object({
@@ -13,11 +14,22 @@ const LoginSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
-  const auth = verifyOperatorRequest(req);
-  if (!auth.ok) {
-    return NextResponse.json({ success: true, authenticated: false, actor: null });
+  const user = await getAuthenticatedUser(req);
+  if (!user) {
+    return NextResponse.json({ success: true, authenticated: false, actor: null, user: null });
   }
-  return NextResponse.json({ success: true, authenticated: true, actor: auth.actor });
+  return NextResponse.json({
+    success: true,
+    authenticated: true,
+    actor: user.username,
+    user: {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+      status: user.status,
+    },
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -67,6 +79,6 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE() {
   const res = NextResponse.json({ success: true });
-  res.cookies.delete(OPERATOR_COOKIE_NAME);
+  clearAllAuthCookies(res);
   return res;
 }

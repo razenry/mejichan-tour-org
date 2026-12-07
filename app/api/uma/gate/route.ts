@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { UpdateGateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertTournamentAccess } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,6 +35,9 @@ export async function POST(req: NextRequest) {
     if (!participant) {
       return NextResponse.json({ success: false, error: "Participant not found" }, { status: 404 });
     }
+
+    const access = await assertTournamentAccess(req, participant.match.group.tournamentId);
+    if (!access.ok) return access.response;
 
     if (validated.gateNumber != null) {
       const clash = await prisma.matchParticipant.findFirst({

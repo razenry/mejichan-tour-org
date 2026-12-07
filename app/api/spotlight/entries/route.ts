@@ -9,6 +9,7 @@ import {
 import { getOrFetchCharacterDetail, getCharacterOutfits } from "@/lib/umapyoi";
 import { spotlightConfigInclude } from "@/app/api/spotlight/route";
 import { realtimeHub } from "@/lib/events";
+import { assertSpotlightAccess, assertTournamentAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,9 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const validated = SpotlightEntryAddSchema.parse(body);
+
+    const access = await assertSpotlightAccess(req, validated.configurationId);
+    if (!access.ok) return access.response;
 
     const config = await prisma.spotlightConfiguration.findUnique({
       where: { id: validated.configurationId },
@@ -126,6 +130,9 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    const access = await assertTournamentAccess(req, existing.configuration.tournamentId);
+    if (!access.ok) return access.response;
+
     const updated = await prisma.$transaction(async (tx) => {
       await tx.spotlightEntry.update({
         where: { id: existing.id },
@@ -218,6 +225,9 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
     const validated = SpotlightEntryReorderSchema.parse(body);
 
+    const access = await assertSpotlightAccess(req, validated.configurationId);
+    if (!access.ok) return access.response;
+
     const config = await prisma.spotlightConfiguration.findUnique({
       where: { id: validated.configurationId },
     });
@@ -275,6 +285,9 @@ export async function DELETE(req: NextRequest) {
         { status: 404 }
       );
     }
+
+    const access = await assertTournamentAccess(req, existing.configuration.tournamentId);
+    if (!access.ok) return access.response;
 
     const refreshed = await prisma.$transaction(async (tx) => {
       await tx.spotlightEntry.delete({ where: { id: entryId } });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { verifyBridgeToken } from "@/lib/auth";
+import { verifyTenantBridgeToken } from "@/lib/auth";
 import { parseTelemetry } from "@/lib/telemetry/schema";
 import { raceSessionStore } from "@/lib/race-engine/sessionStore";
 
@@ -11,11 +11,6 @@ const IngestEnvelopeSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const auth = verifyBridgeToken(req);
-  if (!auth.ok) {
-    return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
-  }
-
   let body: unknown;
   try {
     body = await req.json();
@@ -29,6 +24,11 @@ export async function POST(req: NextRequest) {
       { success: false, error: "Invalid ingest envelope" },
       { status: 400 },
     );
+  }
+
+  const auth = await verifyTenantBridgeToken(req, envParsed.data.tournamentId);
+  if (!auth.ok) {
+    return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
   }
 
   const tel = parseTelemetry(envParsed.data.message);

@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { computeStandings, type OfficialResult } from "@/lib/race-engine/results";
+import { assertOverlayOrUserAccess } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ tournamentId: string }> },
 ) {
   try {
     const { tournamentId } = await params;
+    const access = await assertOverlayOrUserAccess(req, tournamentId);
+    if (!access.ok) return access.response;
 
     const tournament = await prisma.tournament.findUnique({
       where: { id: tournamentId },

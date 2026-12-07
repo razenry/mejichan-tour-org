@@ -70,6 +70,7 @@ interface TournamentDTO {
   day: string | null;
   stage: string | null;
   status: string;
+  overlayAccessKey?: string | null;
   groups: Array<{
     id: string;
     name: string;
@@ -292,9 +293,15 @@ export default function OverlayHubPage() {
     }
   };
 
+  const withOverlayKey = (path: string) => {
+    const k = tournament?.overlayAccessKey;
+    if (!k) return path;
+    return `${path}${path.includes("?") ? "&" : "?"}key=${encodeURIComponent(k)}`;
+  };
+
   const copySourceUrl = (key: string, path: string) => {
     if (typeof window === "undefined") return;
-    navigator.clipboard.writeText(`${window.location.origin}${path}`);
+    navigator.clipboard.writeText(`${window.location.origin}${withOverlayKey(path)}`);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
   };
@@ -329,7 +336,7 @@ export default function OverlayHubPage() {
     );
   }
 
-  const activePath = activeSource.path(tournament.id);
+  const activePath = withOverlayKey(activeSource.path(tournament.id));
   const masterSource = OVERLAY_SOURCES[0];
   const sceneSources = OVERLAY_SOURCES.filter((s) => s.kind === "scene");
   const widgetSources = OVERLAY_SOURCES.filter((s) => s.kind === "widget");

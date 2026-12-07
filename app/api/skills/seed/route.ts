@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import skillDataset from "@/data/uma-skills-dataset.json";
+import { requireSuperAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,10 @@ export const dynamic = "force-dynamic";
  * Idempotently loads the built-in curated Uma Musume skill dataset into UmaSkill.
  * Never overwrites manually "corrected" skills.
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     let created = 0;
     let updated = 0;

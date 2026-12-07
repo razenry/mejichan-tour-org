@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { SkillImportSchema } from "@/lib/validations";
+import { requireSuperAdmin } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,9 @@ function normalizeExternalSkill(item: Record<string, unknown>, sourceName: strin
  * Never erases existing skills and fails gracefully if an external self-hosted API is offline.
  */
 export async function POST(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const validated = SkillImportSchema.parse(body);

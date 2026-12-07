@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { AddParticipantSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertMatchAccess, assertTournamentAccess } from "@/lib/auth";
 
 // Adds a player (existing team member) as a participant in a match.
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const validated = AddParticipantSchema.parse(body);
+
+    const access = await assertMatchAccess(req, validated.matchId);
+    if (!access.ok) return access.response;
 
     const match = await prisma.match.findUnique({
       where: { id: validated.matchId },
@@ -133,6 +137,9 @@ export async function DELETE(req: NextRequest) {
         { status: 404 }
       );
     }
+
+    const access = await assertTournamentAccess(req, participant.match.group.tournamentId);
+    if (!access.ok) return access.response;
 
     await prisma.matchParticipant.delete({ where: { id: participantId } });
 

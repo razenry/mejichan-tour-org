@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { MatchUpdateSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertMatchAccess } from "@/lib/auth";
 
 export async function PUT(
   req: NextRequest,
@@ -9,6 +10,9 @@ export async function PUT(
 ) {
   try {
     const { id } = await params;
+    const access = await assertMatchAccess(req, id);
+    if (!access.ok) return access.response;
+
     const body = await req.json();
     const validated = MatchUpdateSchema.parse(body);
     const { teamIds, ...matchData } = validated;
@@ -63,6 +67,9 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
+    const access = await assertMatchAccess(req, id);
+    if (!access.ok) return access.response;
+
     const match = await prisma.match.findUnique({
       where: { id },
       include: { group: true },

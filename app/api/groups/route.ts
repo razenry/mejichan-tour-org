@@ -2,11 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { GroupSchema } from "@/lib/validations";
 import { realtimeHub } from "@/lib/events";
+import { assertTournamentAccess } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const validated = GroupSchema.parse(body);
+
+    const access = await assertTournamentAccess(req, validated.tournamentId);
+    if (!access.ok) return access.response;
 
     const group = await prisma.group.create({
       data: {
