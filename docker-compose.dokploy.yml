@@ -1,0 +1,116 @@
+# =============================================================================
+# UMA MUSUME LEAGUE — DOKPLOY PRODUCTION COMPOSE STACK
+# Dirancang khusus untuk Dokploy (Traefik Reverse Proxy + Let's Encrypt HTTPS):
+#   - Tanpa Caddy & tanpa port host 80/443/3000 (tidak bentrok dengan Traefik).
+#   - PostgreSQL 17, Redis 7, dan Auto-Migration + Super Admin Bootstrap
+#     terisolasi di network internal.
+#   - Service `app` (port internal 3000) terhubung ke `dokploy-network`
+#     agar bisa langsung dihubungkan lewat tab Domains di Dokploy.
+#
+# Panduan lengkap: docs/deployment/dokploy-deployment.md
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-uma_league}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-uma_league_prod}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-uma_league} -d ${POSTGRES_DB:-uma_league_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrator
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-uma_league}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-uma_league_prod}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@razenry-test.my.id}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-superadmin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?BOOTSTRAP_ADMIN_PASSWORD is required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      APP_URL: "${APP_URL:?APP_URL is required}"
+      NEXT_PUBLIC_APP_URL: "${APP_URL}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-uma_league}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-uma_league_prod}"
+      REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/0"
+      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET is required}"
+      OPERATOR_SESSION_SECRET: "${OPERATOR_SESSION_SECRET:-${SESSION_SECRET}}"
+      OPERATOR_PASSWORD: "${OPERATOR_PASSWORD:-${BOOTSTRAP_ADMIN_PASSWORD}}"
+      BRIDGE_INGEST_TOKEN: "${BRIDGE_INGEST_TOKEN:?BRIDGE_INGEST_TOKEN is required}"
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SMTP_FROM: ${SMTP_FROM:-noreply@razenry-test.my.id}
+      MAIL_WEBHOOK_URL: ${MAIL_WEBHOOK_URL:-}
+      MAIL_WEBHOOK_SECRET: ${MAIL_WEBHOOK_SECRET:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - app_uploads:/app/public/uploads
+    networks:
+      - internal
+      - dokploy-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
+  app_uploads:
+
+networks:
+  internal:
+    driver: bridge
+  dokploy-network:
+    external: true
