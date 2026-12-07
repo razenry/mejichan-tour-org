@@ -28,6 +28,12 @@ interface BridgeTokenItem {
   createdAt: string;
 }
 
+interface TournamentOption {
+  id: string;
+  name: string;
+  status: string;
+}
+
 interface SessionItem {
   id: string;
   ipAddress: string | null;
@@ -62,6 +68,10 @@ export default function WorkspaceSettingsPage() {
   const [newTokenLabel, setNewTokenLabel] = useState("");
   const [createdPlainToken, setCreatedPlainToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [copiedBridgeUrl, setCopiedBridgeUrl] = useState(false);
+  const [tournaments, setTournaments] = useState<TournamentOption[]>([]);
+  const [selectedTournamentId, setSelectedTournamentId] = useState<string>("AUTO");
+  const [appOrigin, setAppOrigin] = useState<string>("");
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -73,13 +83,18 @@ export default function WorkspaceSettingsPage() {
       fetch("/api/user/bridge-tokens", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/auth/sessions", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/installer/manifest", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/tournaments", { cache: "no-store" }).then((r) => r.json()),
     ])
-      .then(([cfgJson, tokJson, sessJson, manJson]) => {
+      .then(([cfgJson, tokJson, sessJson, manJson, tourJson]) => {
         if (!active) return;
+        setAppOrigin(window.location.origin);
         if (cfgJson?.success) setConfig(cfgJson.data as UserConfigPayload);
         if (tokJson?.success) setTokens(tokJson.data as BridgeTokenItem[]);
         if (sessJson?.success) setSessions(sessJson.data as SessionItem[]);
         if (manJson?.success) setManifest(manJson.manifest as InstallerManifest);
+        if (tourJson?.success && Array.isArray(tourJson.data)) {
+          setTournaments(tourJson.data as TournamentOption[]);
+        }
       })
       .catch(() => {
         if (active) setErrorMsg("Gagal memuat konfigurasi workspace.");
@@ -494,17 +509,71 @@ export default function WorkspaceSettingsPage() {
           </div>
         )}
 
-        {/* Per-User Bridge Tokens */}
+        {/* Direct Mejichan Connection & Per-User Bridge Tokens */}
         <div className="rounded-2xl bg-[#12101A] border border-[#2A253D] p-5 space-y-4">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-[#FACC15]" />
             <h2 className="text-sm font-black uppercase tracking-wider text-amber-300">
-              Personal Hachimi Bridge Tokens
+              Koneksi Langsung Mejichan (URL + Token)
             </h2>
           </div>
           <p className="text-xs text-zinc-400">
-            Token ini hanya dapat mengirim telemetry ke turnamen milik akun Anda. Gunakan di Local Race Bridge (`BRIDGE_INGEST_TOKEN`).
+            Hubungkan game Umamusume langsung ke server ini cukup dengan menempelkan <strong className="text-white">Bridge URL</strong> dan <strong className="text-white">Bridge Token</strong> di menu Mejichan dalam game — tanpa perlu menjalankan Local Bridge atau PowerShell.
           </p>
+
+          {/* Direct Bridge URL box */}
+          <div className="p-3.5 rounded-xl bg-[#191624] border border-[#2A253D] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                1. Bridge URL (Tempel ke menu Mejichan)
+              </span>
+              <select
+                value={selectedTournamentId}
+                onChange={(e) => setSelectedTournamentId(e.target.value)}
+                className="px-2.5 py-1 rounded-lg bg-[#12101A] border border-[#2A253D] text-[11px] text-zinc-200"
+              >
+                <option value="AUTO">Otomatis (Turnamen Aktif Terbaru)</option>
+                {tournaments.map((tr) => (
+                  <option key={tr.id} value={tr.id}>
+                    {tr.name} ({tr.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+            {(() => {
+              const baseUrl = `${appOrigin || "https://<domain-anda>"}/api/telemetry/ingest`;
+              const directUrl =
+                selectedTournamentId === "AUTO"
+                  ? baseUrl
+                  : `${baseUrl}?tournamentId=${encodeURIComponent(selectedTournamentId)}`;
+              return (
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 px-2.5 py-1.5 rounded bg-black/50 font-mono text-xs text-emerald-300 break-all">
+                    {directUrl}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(directUrl);
+                      setCopiedBridgeUrl(true);
+                      setTimeout(() => setCopiedBridgeUrl(false), 2000);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-[#09080D] text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    {copiedBridgeUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedBridgeUrl ? "Disalin" : "Salin URL"}
+                  </button>
+                </div>
+              );
+            })()}
+            <p className="text-[11px] text-zinc-400">
+              Mode <strong className="text-zinc-200">Otomatis</strong> akan langsung mengirim telemetry ke turnamen aktif terbaru milik akun Anda. Anda juga dapat memilih turnamen spesifik jika menjalankan lebih dari satu turnamen sekaligus.
+            </p>
+          </div>
+
+          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 pt-1">
+            2. Personal Bridge Token (Tempel ke kolom Bridge Token di Mejichan)
+          </div>
 
           <form onSubmit={handleCreateBridgeToken} className="flex gap-2">
             <input

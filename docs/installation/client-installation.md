@@ -44,11 +44,17 @@ Get-FileHash .\UmaMusumeIntegrationInstaller.exe -Algorithm SHA256
 - Pada bagian atas installer, status akan berubah menjadi **TERPASANG (SHA-256 Terverifikasi)**.
 - Jika Visual C++ Redistributable x64 belum terpasang, unduh dari tautan resmi Microsoft yang ditampilkan di dashboard (`https://aka.ms/vs/17/release/vc_redist.x64.exe`).
 
-## 8. Menghubungkan Aplikasi dengan Dashboard (Local Race Bridge)
-1. Di dashboard, buka **Workspace Settings** (`/admin/settings`) → bagian **Personal Hachimi Bridge Tokens**.
-2. Buat token baru (mis. label `PC Operator Utama`) dan salin token tersebut.
-3. Jalankan Local Race Bridge dengan `TOURNAMENT_ID` milik Anda, `TARGET_APP_URL=https://<domain-anda>`, dan `BRIDGE_INGEST_TOKEN=<token-pribadi-anda>`.
-4. Buka game Umamusume; status koneksi di **Broadcast Control** akan berubah menjadi terhubung.
+## 8. Menghubungkan Game ke Dashboard (Langsung via URL + Token)
+Client **tidak perlu** menginstal Node.js atau menjalankan Local Race Bridge. Cukup gunakan **Bridge URL** dan **Bridge Token** langsung di dalam game:
+
+1. Login ke dashboard, lalu buka **Workspace Settings** (`/admin/settings`) → bagian **Koneksi Langsung Mejichan (URL + Token)**.
+2. Salin **Bridge URL** (`https://<domain-anda>/api/telemetry/ingest` untuk mode otomatis turnamen aktif terbaru, atau pilih turnamen spesifik).
+3. Buat **Personal Bridge Token** baru (mis. label `PC Operator Utama`) lalu salin token tersebut.
+4. Buka game **Umamusume** → buka menu overlay **Mejichan** (`F1` / tombol menu).
+5. Tempel **Bridge URL** dan **Bridge Token**, lalu klik **Save & Connect**.
+6. Status akan berubah menjadi **`CONNECTED`** dan telemetry live langsung masuk ke halaman **Race Control** serta overlay OBS Anda.
+
+> *Catatan:* Local Race Bridge (`127.0.0.1:47821`) tetap didukung secara opsional untuk kebutuhan LAN/buffering offline.
 
 ## 9. Menjalankan OBS Studio
 1. Di dashboard, buka **OBS Overlays** (`/admin/overlay`).

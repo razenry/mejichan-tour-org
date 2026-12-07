@@ -547,18 +547,27 @@ export async function assertSpotlightAccess(req: NextRequest, configId: string) 
 }
 
 /**
- * Verifies telemetry ingest authorization for a specific tournament:
+ * Verifies telemetry ingest authorization for a specific tournament (or auto-resolves
+ * the token owner's active tournament when `tournamentId` is omitted in Direct Mejichan mode):
  *  1. Checks per-user `UserBridgeToken` (must belong to tournament owner or SUPER_ADMIN).
  *  2. Falls back to global `BRIDGE_INGEST_TOKEN` for Super Admin / legacy single-bridge setups.
  */
 export async function verifyTenantBridgeToken(
   req: NextRequest,
-  tournamentId: string,
-): Promise<{ ok: true; actor: string; userId?: string } | { ok: false; status: number; error: string }> {
+  tournamentId?: string | null,
+): Promise<
+  | { ok: true; actor: string; userId?: string; tournamentId: string }
+  | { ok: false; status: number; error: string }
+> {
   const authHeader = req.headers.get("authorization");
   const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
-  const headerToken = req.headers.get("x-bridge-token")?.trim() ?? null;
-  const candidate = bearer || headerToken;
+  const headerToken =
+    req.headers.get("x-bridge-token")?.trim() ||
+    req.headers.get("x-plugin-token")?.trim() ||
+    null;
+  const queryToken = req.nextUrl.searchParams.get("token")?.trim() || null;
+  const candidate = bearer || headerToken || queryToken;
+  const requestedTournamentId = tournamentId?.trim() || null;
 
   if (candidate) {
     const tokenHash = hashOpaqueToken(candidate);
@@ -571,37 +580,77 @@ export async function verifyTenantBridgeToken(
       if (userToken.revokedAt || userToken.user.status !== "ACTIVE") {
         return { ok: false, status: 401, error: "Bridge token revoked or account inactive" };
       }
-      const tournament = await prisma.tournament.findUnique({
-        where: { id: tournamentId },
-        select: { id: true, ownerId: true },
-      });
-      if (!tournament) {
-        return { ok: false, status: 404, error: "Tournament not found" };
-      }
-      if (userToken.user.role !== "SUPER_ADMIN" && tournament.ownerId !== userToken.userId) {
-        await recordAuditLog({
-          userId: userToken.userId,
-          actorLabel: userToken.user.username,
-          action: "bridge.tenant_denied",
-          resourceType: "Tournament",
-          resourceId: tournamentId,
-          headers: req.headers,
-          success: false,
-          detail: "User bridge token attempted telemetry ingest for another user's tournament",
+
+      let resolvedTournamentId = requestedTournamentId;
+      if (resolvedTournamentId) {
+        const tournament = await prisma.tournament.findUnique({
+          where: { id: resolvedTournamentId },
+          select: { id: true, ownerId: true },
         });
-        return { ok: false, status: 403, error: "Bridge token not authorized for this tournament" };
+        if (!tournament) {
+          return { ok: false, status: 404, error: "Tournament not found" };
+        }
+        if (userToken.user.role !== "SUPER_ADMIN" && tournament.ownerId !== userToken.userId) {
+          await recordAuditLog({
+            userId: userToken.userId,
+            actorLabel: userToken.user.username,
+            action: "bridge.tenant_denied",
+            resourceType: "Tournament",
+            resourceId: resolvedTournamentId,
+            headers: req.headers,
+            success: false,
+            detail: "User bridge token attempted telemetry ingest for another user's tournament",
+          });
+          return { ok: false, status: 403, error: "Bridge token not authorized for this tournament" };
+        }
+      } else {
+        // Direct mode convenience: automatically pick the token owner's active/latest tournament
+        const whereOwned =
+          userToken.user.role === "SUPER_ADMIN" ? {} : { ownerId: userToken.userId };
+        const activeTournament =
+          (await prisma.tournament.findFirst({
+            where: { ...whereOwned, status: "ACTIVE" },
+            orderBy: { updatedAt: "desc" },
+            select: { id: true },
+          })) ??
+          (await prisma.tournament.findFirst({
+            where: whereOwned,
+            orderBy: { updatedAt: "desc" },
+            select: { id: true },
+          }));
+
+        if (!activeTournament) {
+          return {
+            ok: false,
+            status: 404,
+            error: "No tournament found for this account. Create a tournament first.",
+          };
+        }
+        resolvedTournamentId = activeTournament.id;
       }
 
       void prisma.userBridgeToken
         .update({ where: { id: userToken.id }, data: { lastUsedAt: new Date() } })
         .catch(() => {});
 
-      return { ok: true, actor: userToken.user.username, userId: userToken.userId };
+      return {
+        ok: true,
+        actor: userToken.user.username,
+        userId: userToken.userId,
+        tournamentId: resolvedTournamentId,
+      };
     }
   }
 
   // Fallback to global BRIDGE_INGEST_TOKEN (legacy / super-admin bridge)
   const legacy = verifyBridgeToken(req);
   if (!legacy.ok) return legacy;
-  return { ok: true, actor: "global-bridge" };
+  if (!requestedTournamentId) {
+    return {
+      ok: false,
+      status: 400,
+      error: "tournamentId is required when using global bridge token",
+    };
+  }
+  return { ok: true, actor: "global-bridge", tournamentId: requestedTournamentId };
 }
